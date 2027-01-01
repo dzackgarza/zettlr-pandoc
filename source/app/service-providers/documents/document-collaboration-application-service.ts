@@ -49,13 +49,14 @@
  */
 
 import { type ChangeSet, Text } from "@codemirror/state";
+import { recordUndoStep } from "@common/util/undo-steps";
 import type {
   AgentErrorCode,
   AgentEvent,
   AgentEventType,
   SubmitProposalResponse,
 } from "@dts/common/agent-api";
-import type { SerializedUpdate } from "@dts/common/documents";
+import type { SerializedUpdate, SharedStep } from "@dts/common/documents";
 import type { ActiveReviewState } from "@dts/common/review-domain";
 import type {
   AnnotationActor,
@@ -65,6 +66,7 @@ import type {
 } from "@dzack/pandoc-editor/types/annotation-domain";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { Mutex } from "async-mutex";
+import { randomUUID } from "crypto";
 import { AnnotationDomainValidationError } from "./annotation-domain-validation";
 import {
   type AnnotationMutationPlan,
@@ -129,6 +131,12 @@ import {
   type ReviewMutationPlan,
   reviewAfterOwnerEdit,
 } from "./review-transitions";
+import {
+  type StepRecord,
+  type StepState,
+  stateAfterOwnerEdit,
+  stateAfterStep,
+} from "./shared-step-state";
 
 // ============================================================================
 // The authority seam
@@ -141,8 +149,9 @@ import {
  * that follows a successful sidecar write cannot fail halfway and consume a
  * version number with no update for peers to pull.
  *
- * `change` is undefined when the candidate text already equals the live text
- * — the common case for Accept and comment, which move no bytes.
+ * `change` is undefined when the candidate text already equals the live text,
+ * as for a comment. A step of the undo history always has a change, which is
+ * empty for a step that moves no bytes, such as Accept.
  */
 export interface PreparedDocumentMutation {
   documentId: string;
@@ -170,6 +179,8 @@ export interface CollaborationDocumentAuthority {
   }>;
 
   readWorkingText: (documentId: string) => string | undefined;
+  /** The same text as the document holds it. */
+  workingDocumentText: (documentId: string) => Text | undefined;
   /** The version of the text of an open document in the update protocol of the editor. */
   readDocumentVersion: (documentId: string) => number | undefined;
   readDiskText: (documentPath: string) => Promise<string>;
@@ -189,7 +200,12 @@ export interface CollaborationDocumentAuthority {
    */
   hasTextOfAuthor: (documentId: string) => boolean;
 
-  prepareWorkingTextReplacement: (documentId: string, nextText: string) => PreparedDocumentMutation;
+  /** With `step`, the replacement is that step of the undo history of each editor. */
+  prepareWorkingTextReplacement: (
+    documentId: string,
+    nextText: string,
+    step?: SharedStep,
+  ) => PreparedDocumentMutation;
 
   commitWorkingTextReplacement: (prepared: PreparedDocumentMutation) => void;
 
@@ -432,6 +448,17 @@ export class CollaborationApplicationService {
   private readonly annotationStates = new Map<string, AnnotationDocumentState>();
   private readonly store: CollaborationStore;
   /**
+   * What each load of the file and each decision on a proposed change did to
+   * an open document, by the id of its step in the undo history of the
+   * editors. An editor that undoes or redoes the step sends that id.
+   */
+  private readonly steps = new Map<string, Map<string, StepRecord>>();
+  /**
+   * The reviews that a save or a load ended while the document is open. An
+   * undo of a decision opens its review again (`stateAfterStep`).
+   */
+  private readonly endedReviews = new Map<string, Map<string, ActiveReviewState>>();
+  /**
    * The scheduled backup of each document with edits that are not stored, or
    * are stored behind its working text: see `applyWorkingTextEditLocked`.
    */
@@ -541,6 +568,41 @@ export class CollaborationApplicationService {
       });
     }
     this.reviews.removeReview(documentId);
+  }
+
+  /** The state of an open document that a step of its undo history can change. */
+  private stepState(documentId: string): StepState {
+    const text = this.deps.authority.workingDocumentText(documentId);
+    if (text === undefined) {
+      throw new Error(`Document ${documentId} is not open`);
+    }
+    const review = this.reviews.getReview(documentId);
+    const annotationState = this.annotationStates.get(documentId);
+    return {
+      text,
+      review,
+      annotations: annotationState?.annotations ?? emptyAnnotationSet(),
+      diskFenceSha256: review?.diskFenceSha256 ?? annotationState?.diskFenceSha256,
+    };
+  }
+
+  private recordStep(documentId: string, id: string, before: StepState): void {
+    const records = this.steps.get(documentId) ?? new Map<string, StepRecord>();
+    recordUndoStep(records, id, { before, after: this.stepState(documentId) });
+    this.steps.set(documentId, records);
+  }
+
+  /** A review that the author did not discard ended, so an undo can open it again. */
+  private endDecidedReview(documentId: string, review: ActiveReviewState): void {
+    this.endReview(documentId, review);
+    const ended = this.endedReviews.get(documentId) ?? new Map<string, ActiveReviewState>();
+    this.endedReviews.set(documentId, ended.set(review.reviewId, review));
+  }
+
+  /** The document leaves the editors, and their undo histories go. */
+  private forgetSteps(documentId: string): void {
+    this.steps.delete(documentId);
+    this.endedReviews.delete(documentId);
   }
 
   /**
@@ -717,15 +779,24 @@ export class CollaborationApplicationService {
    * up as Visual Studio Code and Vim back up a modified buffer: whole within
    * BACKUP_DELAY_MS of its first unsaved edit, and from then on each edit is
    * stored behind that text. A save and a discard remove the backup.
+   *
+   * `steps` names, for each edit, the shared step of the undo history that it
+   * is. An undo or a redo of a step that this service made gives the review
+   * and the annotations the state that the step took from them or gave them.
    */
   public applyWorkingTextEditLocked(
     documentId: string,
     edits: readonly ChangeSet[],
     commitDocument: () => void,
+    steps: ReadonlyArray<SharedStep | undefined> = [],
   ): void {
     const review = this.reviews.getReview(documentId);
     const annotationState = this.annotationStates.get(documentId);
-    if (!this.hasRecords(documentId)) {
+    const records = steps.map((step) =>
+      step === undefined ? undefined : this.steps.get(documentId)?.get(step.id),
+    );
+    const isStep = records.some((record) => record !== undefined);
+    if (!this.hasRecords(documentId) && !(isStep && this.endedReviews.has(documentId))) {
       commitDocument();
       this.backUpEdits(documentId, edits);
       return;
@@ -737,32 +808,56 @@ export class CollaborationApplicationService {
       throw new Error(`Document ${documentId} has collaboration state but is not open`);
     }
 
-    let nextReview = review;
-    let nextAnnotations = annotationState?.annotations;
+    const before = this.stepState(documentId);
+    let next = before;
     const events: AgentEventDraft[] = [];
-    for (const changes of edits) {
-      nextReview = nextReview === undefined ? undefined : reviewAfterOwnerEdit(nextReview, changes);
-      const annotationPlan =
-        nextAnnotations === undefined
-          ? undefined
-          : prepareAnnotationMappingThroughOwnerEdit(nextAnnotations, changes);
-      if (annotationPlan !== undefined) {
-        nextAnnotations = annotationPlan.nextAnnotations;
-        events.push(...annotationPlan.events);
-      }
-    }
+    edits.forEach((changes, index) => {
+      const nextText = changes.apply(next.text);
+      const record = records[index];
+      const stepped =
+        record === undefined
+          ? stateAfterOwnerEdit(next, changes, nextText)
+          : steps[index]!.change === "undo"
+            ? this.stateAfterStep(documentId, next, changes, nextText, record.after, record.before)
+            : this.stateAfterStep(documentId, next, changes, nextText, record.before, record.after);
+      events.push(...stepped.events);
+      next = stepped;
+    });
+    const nextReview = next.review;
+    const nextAnnotations = next.annotations;
 
-    if (!this.stored.has(documentId)) {
-      this.writeState(documentId, this.currentRecord(documentId));
+    if (isStep) {
+      this.writeState(
+        documentId,
+        this.sidecarFor(documentId, {
+          documentPath,
+          workingText: next.text.toString(),
+          review: nextReview,
+          annotations: nextAnnotations,
+          diskFenceSha256: next.diskFenceSha256,
+        }),
+      );
+    } else {
+      if (!this.stored.has(documentId)) {
+        this.writeState(documentId, this.currentRecord(documentId));
+      }
+      this.store.appendEdits(documentPath, edits);
     }
-    this.store.appendEdits(review?.documentPath ?? annotationState!.documentPath, edits);
 
     commitDocument();
     if (nextReview !== undefined && nextReview !== review) {
       this.reviews.replaceReview(documentId, nextReview);
+      this.endedReviews.get(documentId)?.delete(nextReview.reviewId);
     }
-    if (nextAnnotations !== undefined && nextAnnotations !== annotationState?.annotations) {
-      this.commitAnnotations(documentId, { ...annotationState!, annotations: nextAnnotations });
+    if (
+      nextAnnotations !== before.annotations ||
+      (annotationState !== undefined && next.diskFenceSha256 !== before.diskFenceSha256)
+    ) {
+      this.commitAnnotations(documentId, {
+        documentPath,
+        diskFenceSha256: next.diskFenceSha256!,
+        annotations: nextAnnotations,
+      });
     }
     for (const draft of events) {
       this.deps.emit(draft.event, draft.payload);
@@ -772,11 +867,121 @@ export class CollaborationApplicationService {
     // moves its records through it. It is told of the records only when the
     // edit ended one.
     if (
+      isStep ||
       proposedCount(nextReview) !== proposedCount(review) ||
-      !sameAnchorStates(annotationState?.annotations, nextAnnotations)
+      !sameAnchorStates(before.annotations, nextAnnotations)
     ) {
       this.deps.authority.broadcastCollaborationState(documentId);
     }
+  }
+
+  private stateAfterStep(
+    documentId: string,
+    now: StepState,
+    changes: ChangeSet,
+    nextText: Text,
+    from: StepState,
+    to: StepState,
+  ): ReturnType<typeof stateAfterStep> {
+    const documentPath = this.deps.authority.resolveDocumentPath(documentId)!;
+    const ended = this.endedReviews.get(documentId)?.get(to.review?.reviewId ?? "");
+    return stateAfterStep(
+      // The file of a document without records is the one that it was last
+      // loaded from or saved to.
+      {
+        ...now,
+        diskFenceSha256: now.diskFenceSha256 ?? this.deps.authority.readSavedDiskSha256(documentId),
+      },
+      changes,
+      nextText,
+      from,
+      to,
+      ended === undefined ? undefined : { ...ended, documentPath },
+    );
+  }
+
+  /**
+   * Give an open document the text of its file, as the step `id` of the undo
+   * history. The caller holds the lock of the document, and has decided that
+   * the text of the document goes; an undo brings it back.
+   *
+   * What another program wrote is no edit that the records follow. A review
+   * with a proposal is frozen against the text that goes, until it is
+   * reapplied or discarded; any other review ends. The annotations are
+   * orphaned (I6). The state is stored before the document changes, so a
+   * failed write rejects and changes nothing.
+   *
+   * Answers whether the text of the document changed.
+   */
+  public async loadFileTextLocked(
+    documentId: string,
+    fileText: string,
+    id: string,
+  ): Promise<boolean> {
+    const before = this.stepState(documentId);
+    const { review } = before;
+    const annotationState = this.annotationStates.get(documentId);
+    const documentPath = this.deps.authority.resolveDocumentPath(documentId)!;
+    const changes = before.text.toString() !== fileText;
+    const prepared = this.deps.authority.prepareWorkingTextReplacement(
+      documentId,
+      fileText,
+      changes ? { id, change: "apply", kind: "file" } : undefined,
+    );
+    const diskFenceSha256 = sha256Text(fileText);
+    const nextReview =
+      review === undefined || proposedCount(review) === 0
+        ? undefined
+        : {
+            ...(changes ? freezeReview(review, before.text.toString()) : review),
+            diskFenceSha256,
+          };
+    const orphaning = changes
+      ? prepareAnnotationOrphaning(before.annotations, "external-drift")
+      : undefined;
+    const annotations = orphaning?.nextAnnotations ?? before.annotations;
+
+    if (review === undefined && annotationState === undefined) {
+      this.removeBackup(documentId, documentPath);
+    } else {
+      this.writeState(
+        documentId,
+        this.sidecarFor(documentId, {
+          documentPath,
+          workingText: fileText,
+          review: nextReview,
+          annotations,
+          diskFenceSha256,
+        }),
+      );
+    }
+
+    this.deps.authority.commitWorkingTextReplacement(prepared);
+    if (annotationState !== undefined) {
+      this.commitAnnotations(documentId, { documentPath, diskFenceSha256, annotations });
+    }
+    if (nextReview !== undefined) {
+      this.reviews.replaceReview(documentId, nextReview);
+    } else if (review !== undefined) {
+      this.endDecidedReview(documentId, review);
+    }
+    if (changes) {
+      this.recordStep(documentId, id, before);
+    }
+
+    for (const draft of orphaning?.events ?? []) {
+      this.deps.emit(draft.event, draft.payload);
+    }
+    if (review !== undefined && nextReview === undefined) {
+      this.deps.emit("review.discarded", { reviewId: review.reviewId, documentId });
+      this.deps.authority.broadcastReviewCleared(documentId, review.reviewId);
+    } else {
+      if (review?.invalidated === false && nextReview?.invalidated === true) {
+        this.deps.emit("review.invalidated", { reviewId: review.reviewId, documentId });
+      }
+      this.deps.authority.broadcastCollaborationState(documentId);
+    }
+    return changes;
   }
 
   /** Store committed edits of a document that has no records. */
@@ -1050,7 +1255,7 @@ export class CollaborationApplicationService {
       return;
     }
 
-    this.endReview(preparation.documentId, review);
+    this.endDecidedReview(preparation.documentId, review);
     this.deps.authority.broadcastReviewCleared(preparation.documentId, review.reviewId);
     this.deps.emit("review.completed", {
       reviewId: review.reviewId,
@@ -1076,6 +1281,7 @@ export class CollaborationApplicationService {
       if (openPath !== undefined) {
         this.removeBackup(documentId, openPath);
       }
+      this.forgetSteps(documentId);
       return;
     }
     const documentPath = review?.documentPath ?? annotationState!.documentPath;
@@ -1095,6 +1301,7 @@ export class CollaborationApplicationService {
     this.reviews.removeReview(documentId);
     this.annotationStates.delete(documentId);
     this.stored.delete(documentId);
+    this.forgetSteps(documentId);
   }
 
   /**
@@ -1152,6 +1359,7 @@ export class CollaborationApplicationService {
     this.cancelBackup(documentId);
     this.stored.delete(documentId);
     this.failedBackups.delete(documentId);
+    this.forgetSteps(documentId);
   }
 
   /**
@@ -1594,20 +1802,33 @@ export class CollaborationApplicationService {
    * `broadcast` names what the panes are told afterwards. Clearing ends
    * review mode, so it sends the cleared signal instead of a state the
    * widgets would redraw from.
+   *
+   * A decision of the author on proposed changes is a step of the undo history
+   * of each editor, also when it changes no text, as in Writer. An agent that
+   * takes its proposal back is another writer, whom the history only follows.
    */
   private async commitReviewMutation<Response>(
     context: MutationContext,
     prepare: () => ReviewMutationPlan<Response> | ReviewFailure,
-    broadcast: "state" | "cleared" = "state",
+    {
+      broadcast = "state",
+      by = "author",
+    }: { broadcast?: "state" | "cleared"; by?: "author" | "agent" } = {},
   ): Promise<Response | ReviewFailure> {
     const plan = prepare();
     if ("ok" in plan) {
       return plan;
     }
 
+    const before = this.stepState(context.documentId);
+    const step: SharedStep | undefined =
+      by === "author" && proposedCount(plan.nextReview) !== proposedCount(context.review)
+        ? { id: randomUUID(), change: "apply", kind: "review" }
+        : undefined;
     const prepared = this.deps.authority.prepareWorkingTextReplacement(
       context.documentId,
       plan.nextWorkingText,
+      step,
     );
 
     // Every review mutation that moves document bytes moves them under the
@@ -1647,6 +1868,9 @@ export class CollaborationApplicationService {
       });
     }
     this.deps.authority.commitWorkingTextReplacement(prepared);
+    if (step !== undefined) {
+      this.recordStep(context.documentId, step.id, before);
+    }
 
     for (const draft of [...plan.events, ...(annotationPlan?.events ?? [])]) {
       this.deps.emit(draft.event, draft.payload);
@@ -2505,7 +2729,7 @@ export class CollaborationApplicationService {
       return await this.commitReviewMutation(
         context,
         () => prepareClear({ review: context.review, workingText: context.workingText }),
-        "cleared",
+        { broadcast: "cleared" },
       );
     });
   }
@@ -2560,16 +2784,20 @@ export class CollaborationApplicationService {
       if (stale !== undefined) {
         return { ...stale, reviewId: owner.reviewId };
       }
-      const result = await this.commitReviewMutation(context, () => {
-        const plan = prepareRetraction({
-          review: context.review,
-          workingText: context.workingText,
-          packetId,
-        });
-        return isTransitionError(plan)
-          ? { ok: false, code: plan.code, message: plan.message }
-          : plan;
-      });
+      const result = await this.commitReviewMutation(
+        context,
+        () => {
+          const plan = prepareRetraction({
+            review: context.review,
+            workingText: context.workingText,
+            packetId,
+          });
+          return isTransitionError(plan)
+            ? { ok: false, code: plan.code, message: plan.message }
+            : plan;
+        },
+        { by: "agent" },
+      );
       if (!("ok" in result) || result.ok) {
         return result;
       }

@@ -40,7 +40,7 @@ import {
 } from "@codemirror/state";
 import { type Command, Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { trans } from "@common/i18n-renderer";
-import { workspaceEditEffect } from "@common/util/serialize-change-set";
+import { sharedStepEffect } from "@common/util/serialize-change-set";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import { definitionInAttributeList } from "@dzack/pandoc-editor/references/extract-references";
 import type { SourceRange } from "@dzack/pandoc-editor/references/types";
@@ -264,7 +264,7 @@ const editedIdsField = StateField.define<EditedIds>({
       if (effect.is(renamedEffect)) {
         renamed = new Map(renamed).set(effect.value.step, effect.value.oldKey);
         done.add(effect.value.oldKey);
-      } else if (effect.is(workspaceEditEffect) && effect.value.change !== "undo") {
+      } else if (effect.is(sharedStepEffect) && effect.value.change !== "undo") {
         const oldKey = renamed.get(effect.value.id);
         if (oldKey !== undefined) {
           done.add(oldKey);

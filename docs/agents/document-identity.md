@@ -218,7 +218,7 @@
   (`workspace-edit-transaction.ts`). The removal of the journal is the
   commit: an edit that cannot remove its journal is rolled back and
   rejects. When the app stops before the journal is removed, the next start
-  (`ReferenceProvider.boot`) gives the original back to each closed file of
+  (`WorkspaceEditProvider.boot`) gives the original back to each closed file of
   the journal that holds the text of the edit; a file with other text is
   text of the author and stays. It gives the document authority the inverse
   of the edits of each open document (`restoreStoredWorkingText`). The
@@ -343,12 +343,14 @@
   of a letter that is still on its way; as an edit, the outside change and
   the letter are both in the document, which then has unsaved text. The undo
   steps, the caret and the scroll position of each editor stay too. "Load
-  from disk" gives up the text of the author, so each editor makes its state
-  anew after it (`FILE_LOADED_AGAIN`) and holds the keys until then. Proof:
-  `test/documents-remote-change-taken.spec.ts` (#309).
+  from disk" is the same edit for a document with unsaved text, and one step
+  of the undo history ([§35](undo-steps.md)): an undo brings the text of the
+  author back, and the document is changed on disk again. Proof:
+  `test/documents-remote-change-taken.spec.ts` (#309),
+  `test/undo-load-and-review.spec.ts` (#345).
 - **A reload keeps the place of the author.** A load into an editor that
-  shows its document (`MarkdownEditor.loadDocument`: "Load from disk", a
-  setting that makes the extensions again) maps the caret, the
+  shows its document (`MarkdownEditor.loadDocument`: a setting that makes the
+  extensions again) maps the caret, the
   scroll position and the folds through the changes from the shown text to
   the new text, and leaves the focus where it is. `boundedChangesBetween`
   (`common/util/text-changes.ts`) gives the changes: a line diff, then a

@@ -8,7 +8,7 @@
  * License:         GNU GPL v3
  *
  * Description:     Proves that workspace reference edits cross the real
- *                  ReferenceProvider -> DocumentManager authority boundary.
+ *                  WorkspaceEditProvider -> DocumentManager authority boundary.
  *                  Every open touched document is changed in the central
  *                  authority before commit reports success, and an undo or a
  *                  redo of the rename reaches every document of it.
@@ -28,7 +28,7 @@ import DocumentManager from "source/app/service-providers/documents";
 import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-directory";
 import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
-import ReferenceProvider from "source/app/service-providers/references";
+import WorkspaceEditProvider from "source/app/service-providers/workspace-edits";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
@@ -58,7 +58,7 @@ interface ScratchBoundary {
   definitionPath: string;
   occurrencePath: string;
   documents: DocumentManager;
-  references: ReferenceProvider;
+  references: WorkspaceEditProvider;
   workspace: BootedWorkspace;
 }
 
@@ -132,7 +132,7 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
 
   const documents = new DocumentManager(app);
   const workspace = await bootFsal(root);
-  const references = new ReferenceProvider(app.log, workspace.service, documents, userData);
+  const references = new WorkspaceEditProvider(app.log, workspace.service, documents, userData);
   await references.boot();
 
   await documents.getDocument(definitionPath);
@@ -142,8 +142,8 @@ async function createScratchBoundary(): Promise<ScratchBoundary> {
 }
 
 /** The commit of the rename, which must apply; answers the id of its step. */
-async function applied(references: ReferenceProvider, edit: WorkspaceReferenceEdit) {
-  const outcome = await references.commitRename(edit);
+async function applied(references: WorkspaceEditProvider, edit: WorkspaceReferenceEdit) {
+  const outcome = await references.apply(edit);
   assert.ok(outcome.status === "applied", JSON.stringify(outcome));
   return outcome.id;
 }
@@ -211,7 +211,7 @@ describe("Workspace reference rename authority application", function () {
   it("applies every open touched document in the central authority before reporting success", async function () {
     const edit = await previewedEdit(scratch);
 
-    const outcome = await scratch.references.commitRename(edit);
+    const outcome = await scratch.references.apply(edit);
 
     assert.equal(outcome.status, "applied");
     assert.equal(
@@ -240,7 +240,7 @@ describe("Workspace reference rename authority application", function () {
 
     assert.equal(scratch.documents.readBufferContent(paperPath), paper.replace(OLD_KEY, NEW_KEY));
     assert.equal(readFileSync(paperPath, "utf-8"), paper);
-    await scratch.references.stepRename({ id, change: "undo" });
+    await scratch.references.step({ id, change: "undo", kind: "workspace-edit" });
     assert.equal(scratch.documents.readBufferContent(paperPath), paper);
   });
 
@@ -250,28 +250,28 @@ describe("Workspace reference rename authority application", function () {
       command: "pull-updates",
       payload: { filePath, version: 0 },
     });
-    return updates === false ? [] : updates.map(({ workspaceEdit }) => workspaceEdit);
+    return updates === false ? [] : updates.map(({ step }) => step);
   };
 
   it("gives each open document the rename, its undo and its redo as steps of one id", async function () {
     const { definitionPath, occurrencePath, documents, references } = scratch;
     const id = await applied(references, await previewedEdit(scratch));
 
-    const undone = await references.stepRename({ id, change: "undo" });
+    const undone = await references.step({ id, change: "undo", kind: "workspace-edit" });
 
     assert.deepEqual(undone, { changed: [definitionPath, occurrencePath], kept: [] });
     assert.equal(documents.readBufferContent(definitionPath), DEFINITION_SOURCE);
     assert.equal(documents.readBufferContent(occurrencePath), OCCURRENCE_SOURCE);
 
-    await references.stepRename({ id, change: "redo" });
+    await references.step({ id, change: "redo", kind: "workspace-edit" });
 
     assert.equal(documents.readBufferContent(definitionPath), RENAMED_DEFINITION_SOURCE);
     assert.equal(documents.readBufferContent(occurrencePath), RENAMED_OCCURRENCE_SOURCE);
     for (const filePath of [definitionPath, occurrencePath]) {
       assert.deepEqual(await steps(filePath), [
-        { id, change: "apply" },
-        { id, change: "undo" },
-        { id, change: "redo" },
+        { id, change: "apply", kind: "workspace-edit" },
+        { id, change: "undo", kind: "workspace-edit" },
+        { id, change: "redo", kind: "workspace-edit" },
       ]);
     }
   });
@@ -284,15 +284,15 @@ describe("Workspace reference rename authority application", function () {
       edits: edit.edits.filter(({ documentPath }) => documentPath === occurrencePath),
     });
 
-    const undone = await references.stepRename({ id, change: "undo" });
-    await references.stepRename({ id, change: "redo" });
+    const undone = await references.step({ id, change: "undo", kind: "workspace-edit" });
+    await references.step({ id, change: "redo", kind: "workspace-edit" });
 
     assert.deepEqual(undone, { changed: [occurrencePath], kept: [] });
     for (const filePath of [definitionPath, occurrencePath]) {
       assert.deepEqual(await steps(filePath), [
-        { id, change: "apply" },
-        { id, change: "undo" },
-        { id, change: "redo" },
+        { id, change: "apply", kind: "workspace-edit" },
+        { id, change: "undo", kind: "workspace-edit" },
+        { id, change: "redo", kind: "workspace-edit" },
       ]);
     }
   });
@@ -301,11 +301,40 @@ describe("Workspace reference rename authority application", function () {
     const { definitionPath, occurrencePath, documents, references } = scratch;
     const id = await applied(references, await previewedEdit(scratch));
 
-    const undone = await references.stepRename({ id, change: "undo" }, definitionPath);
+    const undone = await references.step(
+      { id, change: "undo", kind: "workspace-edit" },
+      definitionPath,
+    );
 
     assert.deepEqual(undone, { changed: [occurrencePath], kept: [] });
     assert.equal(documents.readBufferContent(definitionPath), RENAMED_DEFINITION_SOURCE);
     assert.equal(documents.readBufferContent(occurrencePath), OCCURRENCE_SOURCE);
+  });
+
+  it("saves the documents of an edit that ends on disk, and those of its undo (#346)", async function () {
+    const { definitionPath, occurrencePath, references } = scratch;
+    const files = () =>
+      [definitionPath, occurrencePath].map((filePath) => readFileSync(filePath, "utf-8"));
+
+    const outcome = await references.applyAndSave(await previewedEdit(scratch));
+
+    assert.ok(outcome.status === "applied");
+    assert.deepEqual(files(), [RENAMED_DEFINITION_SOURCE, RENAMED_OCCURRENCE_SOURCE]);
+
+    const undone = await references.undoAndSave(outcome.id);
+
+    assert.deepEqual(undone, {
+      changed: [definitionPath, occurrencePath],
+      kept: [],
+      unsaved: [],
+    });
+    assert.deepEqual(files(), [DEFINITION_SOURCE, OCCURRENCE_SOURCE]);
+    for (const filePath of [definitionPath, occurrencePath]) {
+      assert.deepEqual(await steps(filePath), [
+        { id: outcome.id, change: "apply", kind: "workspace-edit" },
+        { id: outcome.id, change: "undo", kind: "workspace-edit" },
+      ]);
+    }
   });
 
   it("has the new labels of a closed document in the index when the commit and the undo end (#57)", async function () {
@@ -324,7 +353,7 @@ describe("Workspace reference rename authority application", function () {
     assert.equal(readFileSync(closedPath, "utf-8"), RENAMED_OCCURRENCE_SOURCE);
     assert.deepEqual([closedNaming(OLD_KEY), closedNaming(NEW_KEY)], [false, true]);
 
-    await scratch.references.stepRename({ id, change: "undo" });
+    await scratch.references.step({ id, change: "undo", kind: "workspace-edit" });
     assert.deepEqual([closedNaming(OLD_KEY), closedNaming(NEW_KEY)], [true, false]);
   });
 
@@ -352,7 +381,7 @@ describe("Workspace reference rename authority application", function () {
 
       // The commit reads the open buffers at once and then waits for the
       // file of the closed document; the open document closes in that time.
-      const commit = scratch.references.commitRename(edit);
+      const commit = scratch.references.apply(edit);
       assert.equal(await scratch.documents.closeFileEverywhere(scratch.occurrencePath), true);
 
       await assert.rejects(commit, assert.AssertionError);
@@ -366,7 +395,7 @@ describe("Workspace reference rename authority application", function () {
       const edit = await previewedEdit(scratch);
       chmodSync(closedPath, 0o444);
 
-      await assert.rejects(scratch.references.commitRename(edit), Error);
+      await assert.rejects(scratch.references.apply(edit), Error);
 
       assert.equal(readFileSync(closedPath, "utf-8"), OCCURRENCE_SOURCE);
       assert.equal(scratch.documents.readBufferContent(scratch.definitionPath), DEFINITION_SOURCE);
@@ -380,7 +409,7 @@ describe("Workspace reference rename authority application", function () {
 
       // The close discards the renamed text of the buffer; its file keeps
       // the text before the rename, so it has nothing to take back.
-      const undo = scratch.references.stepRename({ id, change: "undo" });
+      const undo = scratch.references.step({ id, change: "undo", kind: "workspace-edit" });
       assert.equal(await scratch.documents.closeFileEverywhere(scratch.occurrencePath), true);
 
       const undone = await undo;

@@ -349,17 +349,18 @@
 import { trans } from "@common/i18n-renderer";
 import { workspaceService } from "@common/modules/workspace-service";
 import { reportError } from "@common/util/error-reporting";
+import { showKeptDocuments } from "@common/util/kept-documents";
 import { showUnsavedDocuments } from "@common/util/save-refusal-action";
 import { holdKeys } from "@common/util/type-ahead";
 import WorkspaceEditPreviewDialog from "@common/vue/WorkspaceEditPreviewDialog.vue";
 import type { UnsavedTexts } from "@dts/common/documents";
+import type { WorkspaceEditPlan } from "@dts/common/workspace-edit";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { pathBasename } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import type { SearchProviderIPCAPI } from "source/app/service-providers/search";
 import { useWindowStateStore, useWorkspaceStore } from "source/pinia";
 import type {
   FileSearchResult,
-  ReplaceEdits,
   ReplacePlan,
   ReplaceTarget,
   SearchMatch,
@@ -749,7 +750,7 @@ function showConflict(documentPath: string): void {
 }
 
 /** Applies the edits of a replace; a document that changed since they were made is refused. */
-async function applyReplace(replace: ReplaceEdits): Promise<void> {
+async function applyReplace(replace: WorkspaceEditPlan): Promise<void> {
   const outcome = await ipcRenderer.invoke("search-provider", {
     command: "replace-in-files",
     payload: replace,
@@ -783,7 +784,7 @@ function runReplace(targets: ReplaceTarget[]): void {
  * A `shallowRef`, so the edits cross IPC as the plain objects that arrived.
  */
 const replacePreview = shallowRef<
-  { replace: ReplaceEdits; documents: WorkspaceEditDocumentPreview[] } | undefined
+  { replace: WorkspaceEditPlan; documents: WorkspaceEditDocumentPreview[] } | undefined
 >(undefined);
 
 /** Shows what Replace All changes; nothing changes yet. */
@@ -826,7 +827,10 @@ function replaceMatch(file: FileSearchResult, match: SearchMatch): void {
   runReplace([targetFor(file, [match])]);
 }
 
-/** Applies the provider's one-shot inverse of the last replace, then searches again. */
+/**
+ * Takes the last replace back, then searches again. As with the undo in an
+ * editor, a document whose text changed since keeps it and is named.
+ */
 function undoReplace(): void {
   searchError.value = undefined;
   ipcRenderer
@@ -835,18 +839,12 @@ function undoReplace(): void {
       payload: undefined,
     } satisfies SearchProviderIPCAPI)
     .then((outcome) => {
-      if (outcome.status === "conflict") {
-        searchError.value = trans(
-          "%s changed since the replace; nothing was undone.",
-          pathBasename(outcome.documentPath),
-        );
-        return;
-      }
       undoAvailable.value = false;
-      if (outcome.status === "applied") {
-        showUnsavedDocuments(outcome.unsaved);
-      }
       runSearch();
+      if (outcome.status === "undone") {
+        showUnsavedDocuments(outcome.unsaved);
+        showKeptDocuments(outcome.kept);
+      }
     })
     .catch((err) => {
       reportFailure("replace", err);

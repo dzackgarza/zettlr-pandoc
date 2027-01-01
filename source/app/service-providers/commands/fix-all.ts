@@ -32,9 +32,7 @@ import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-a
 import type { ApplyProblemFixRequest } from "@dts/common/problems";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
-import { app } from "electron";
 import type { AppServiceContainer } from "source/app/app-service-container";
-import { applyWorkspaceEdit } from "../../util/workspace-edit-proposal";
 import ZettlrCommand from "./zettlr-command";
 
 export default class FixAll extends ZettlrCommand {
@@ -101,10 +99,7 @@ export default class FixAll extends ZettlrCommand {
     const expectedSourceHashes = Object.fromEntries(
       plan.documents.map((document) => [document.documentPath, document.sourceHash]),
     );
-    const outcome = await applyWorkspaceEdit(this._app.documents, app.getPath("userData"), {
-      edits,
-      expectedSourceHashes,
-    });
+    const outcome = await this._app.workspaceEdits.applyAndSave({ edits, expectedSourceHashes });
     return outcome.status === "conflict" ? outcome : { ...outcome, fixesApplied: edits.length };
   }
 }

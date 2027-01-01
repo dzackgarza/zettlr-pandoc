@@ -7,16 +7,17 @@ import enumLangFiles from "@common/util/enum-lang-files";
 import type { LinkPreviewResult } from "@common/util/fetch-link-preview";
 import { askWorkspaceService } from "@common/workspace-connection/workspace-service-client";
 import { COMMAND_FAILED_CHANNEL, type CommandFailedBroadcast } from "@dts/common/command-failure";
-import type { DocumentType, EditorEdits, WorkspaceEditStep } from "@dts/common/documents";
+import type { DocumentType, EditorEdits, SharedStep } from "@dts/common/documents";
 import type { FixAllOutcome, FixAllPlan, FixAllRequest } from "@dts/common/fix-all";
 import type { ProjectSettings } from "@dts/common/fsal";
 import type { JustfileListing, RunJustRecipeRequest } from "@dts/common/justfile-commands";
 import type { PreferenceNavigationTarget } from "@dts/common/preferences";
 import type { ApplyProblemFixRequest } from "@dts/common/problems";
-import type { CommitRenameOutcome, RenameStepOutcome } from "@dts/common/reference-rename";
 import {
   WORKSPACE_EDIT_PROPOSAL_CHANNEL,
+  type WorkspaceEditOutcome,
   type WorkspaceEditProposal,
+  type WorkspaceEditStepOutcome,
 } from "@dts/common/workspace-edit";
 import type { CitationDatabase } from "@dzack/pandoc-editor/references/citation-database";
 import type { CrossReferenceSystem } from "@dzack/pandoc-editor/references/types";
@@ -110,7 +111,7 @@ export type ApplicationIPCContract = {
   };
   "commit-reference-rename": {
     request: { payload: { id: string; edits: EditorEdits } };
-    response: CommitRenameOutcome;
+    response: WorkspaceEditOutcome;
   };
   "commit-fix-all": {
     request: { payload: { plan: FixAllPlan } };
@@ -360,9 +361,9 @@ export type ApplicationIPCContract = {
     request: { payload: TikzEditOpenRequest };
     response: TikzEditOutcome;
   };
-  "step-reference-rename": {
-    request: { payload: { step: WorkspaceEditStep; edits?: EditorEdits } };
-    response: RenameStepOutcome;
+  "step-workspace-edit": {
+    request: { payload: { step: SharedStep; edits?: EditorEdits } };
+    response: WorkspaceEditStepOutcome;
   };
   "update-project-properties": {
     request: { payload: { path: string; properties: ProjectSettings } };
@@ -645,7 +646,7 @@ export default class CommandProvider extends ProviderContract {
       "tutorial-open": async () => {
         await tutorialOpen.run("tutorial-open", undefined);
       },
-      "step-reference-rename": async (payload) => await renameReference.step(payload),
+      "step-workspace-edit": async (payload) => await workspaceEdit.step(payload),
       "update-project-properties": async (payload) => {
         await updateProjectProperties.run("update-project-properties", payload);
       },

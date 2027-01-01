@@ -26,7 +26,7 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
-import { runWorkspaceEditTransaction } from "source/app/service-providers/references/workspace-edit-transaction";
+import { runWorkspaceEditTransaction } from "source/app/service-providers/workspace-edits/workspace-edit-transaction";
 import serializeChangeSet from "source/common/util/serialize-change-set";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { userData } from "./headless-electron-harness.cjs";

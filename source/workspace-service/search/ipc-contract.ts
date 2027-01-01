@@ -16,6 +16,7 @@
  */
 
 import type { UnsavedTexts } from "@dts/common/documents";
+import type { WorkspaceEditPlan } from "@dts/common/workspace-edit";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import type { SearchMatch, SearchQuery } from "./search-query";
@@ -76,17 +77,9 @@ export interface ReplaceTarget {
   ranges: Array<{ from: number; to: number }>;
 }
 
-/** The edits of a replace, for the transaction that applies them. */
-export interface ReplaceEdits {
-  edits: WorkspaceTextEdit[];
-  /** The edits that take the replaced texts back to the texts before. */
-  inverse: WorkspaceTextEdit[];
-  expectedSourceHashes: Record<string, string>;
-}
-
 /** What a replace would do: its edits, and each document with each changed line (#6). */
 export type ReplacePlan =
-  | { status: "plan"; replace: ReplaceEdits; documents: WorkspaceEditDocumentPreview[] }
+  | { status: "plan"; replace: WorkspaceEditPlan; documents: WorkspaceEditDocumentPreview[] }
   | { status: "conflict"; documentPath: string };
 
 /** What a search in one text found. */

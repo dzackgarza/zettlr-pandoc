@@ -32,11 +32,11 @@ import LogProvider from "@providers/log";
 import MenuProvider from "@providers/menu";
 import type ProviderContract from "@providers/provider-contract";
 import RecentDocumentsProvider from "@providers/recent-docs";
-import ReferenceProvider from "@providers/references";
 import TargetProvider from "@providers/targets";
 import TrayProvider from "@providers/tray";
 import UpdateProvider, { releaseLocations } from "@providers/updates";
 import WindowProvider from "@providers/windows";
+import WorkspaceEditProvider from "@providers/workspace-edits";
 import WorkspaceServiceProvider from "@providers/workspace-service";
 import { app, dialog } from "electron";
 import path from "path";
@@ -88,7 +88,7 @@ export class AppServiceContainer {
   private readonly _logProvider: LogProvider;
   private readonly _menuProvider: MenuProvider;
   private readonly _recentDocsProvider: RecentDocumentsProvider;
-  private readonly _referenceProvider: ReferenceProvider;
+  private readonly _workspaceEditProvider: WorkspaceEditProvider;
   private readonly _targetProvider: TargetProvider;
   private readonly _trayProvider: TrayProvider;
   private readonly _updateProvider: UpdateProvider;
@@ -154,20 +154,20 @@ export class AppServiceContainer {
     this._targetProvider = new TargetProvider(this._logProvider, this._fsal, onStoreWriteFailure);
     // The document provider accesses only the FSAL in its constructor
     this._documentManager = new DocumentManager(this);
-    // The search provider reads open buffers through the document authority
-    // and replaces through it, so it is constructed after it.
-    this._searchProvider = new SearchProvider(
-      this._workspaceService,
-      this._documentManager,
-      app.getPath("userData"),
-    );
-    // The references provider edits the open documents, so it is constructed
-    // after the document manager.
-    this._referenceProvider = new ReferenceProvider(
+    // The edits of several documents go through the document authority, and
+    // the replace of the search goes through them.
+    this._workspaceEditProvider = new WorkspaceEditProvider(
       this._logProvider,
       this._workspaceService,
       this._documentManager,
       app.getPath("userData"),
+    );
+    // The search provider reads open buffers through the document authority,
+    // so it is constructed after it.
+    this._searchProvider = new SearchProvider(
+      this._workspaceService,
+      this._documentManager,
+      this._workspaceEditProvider,
     );
     this._windowProvider = new WindowProvider(
       this._logProvider,
@@ -245,7 +245,7 @@ export class AppServiceContainer {
     await this._informativeBoot(this._appearanceProvider, "AppearanceProvider");
 
     await this._informativeBoot(this._targetProvider, "TargetProvider");
-    await this._informativeBoot(this._referenceProvider, "ReferenceProvider");
+    await this._informativeBoot(this._workspaceEditProvider, "WorkspaceEditProvider");
     await this._informativeBoot(this._searchProvider, "SearchProvider");
 
     // Boot the commands before the window provider to ensure the handler for
@@ -309,8 +309,8 @@ export class AppServiceContainer {
   public get recentDocs(): RecentDocumentsProvider {
     return this._recentDocsProvider;
   }
-  public get references(): ReferenceProvider {
-    return this._referenceProvider;
+  public get workspaceEdits(): WorkspaceEditProvider {
+    return this._workspaceEditProvider;
   }
   public get search(): SearchProvider {
     return this._searchProvider;
@@ -375,7 +375,7 @@ export class AppServiceContainer {
     await this._safeShutdown(this._cssProvider, "CSSProvider");
     await this._safeShutdown(this._imageFiles, "ImageFiles");
     await this._safeShutdown(this._targetProvider, "TargetProvider");
-    await this._safeShutdown(this._referenceProvider, "ReferenceProvider");
+    await this._safeShutdown(this._workspaceEditProvider, "WorkspaceEditProvider");
     await this._safeShutdown(this._searchProvider, "SearchProvider");
     await this._safeShutdown(this._menuProvider, "MenuProvider");
     await this._safeShutdown(this._recentDocsProvider, "RecentDocsProvider");

@@ -255,7 +255,7 @@ export interface RetractProposalResponse {
  * is fresh, so mutating the clone cannot reach the committed review. The
  * leaves are strings and numbers, which are copied by assignment anyway.
  */
-function cloneReview<Review extends ActiveReviewState>(review: Review): Review {
+export function cloneReview<Review extends ActiveReviewState>(review: Review): Review {
   return {
     ...review,
     packets: review.packets.map((packet) => ({ ...packet })),
@@ -362,7 +362,10 @@ function changeSetForTextTransition(before: string, after: string): ChangeSet {
   return ChangeSet.of(specs, before.length);
 }
 
-function mapSuggestionAnchors(suggestions: ReviewSuggestion[], changes: ChangeDesc): boolean {
+export function mapSuggestionAnchors(
+  suggestions: ReviewSuggestion[],
+  changes: ChangeDesc,
+): boolean {
   let changed = false;
 
   for (const suggestion of suggestions) {

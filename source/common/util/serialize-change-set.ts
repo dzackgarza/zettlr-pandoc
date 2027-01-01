@@ -21,10 +21,10 @@
 
 import type { Update } from "@codemirror/collab";
 import { ChangeSet, StateEffect } from "@codemirror/state";
-import type { SerializedChanges, SerializedUpdate, WorkspaceEditStep } from "@dts/common/documents";
+import type { SerializedChanges, SerializedUpdate, SharedStep } from "@dts/common/documents";
 
-/** Names the edit of several documents that a transaction is a part of. */
-export const workspaceEditEffect = StateEffect.define<WorkspaceEditStep>();
+/** Names the step of several editors that a transaction is. */
+export const sharedStepEffect = StateEffect.define<SharedStep>();
 
 /**
  * A ChangeSet's JSON form is an array whose entries are either a number (a
@@ -71,22 +71,27 @@ export default function serializeChangeSet(changes: ChangeSet): SerializedChange
   return json;
 }
 
+/** The shared step that an update is, if it is one. */
+export function sharedStepOf({ effects }: Update): SharedStep | undefined {
+  return effects?.find((effect) => effect.is(sharedStepEffect))?.value;
+}
+
 /** An update in the form that crosses IPC and that the authority keeps. */
 export function serializeUpdate(update: Update): SerializedUpdate {
-  const workspaceEdit = update.effects?.find((effect) => effect.is(workspaceEditEffect))?.value;
+  const step = sharedStepOf(update);
   return {
     clientID: update.clientID,
     changes: serializeChangeSet(update.changes),
-    ...(workspaceEdit === undefined ? {} : { workspaceEdit }),
+    ...(step === undefined ? {} : { step }),
   };
 }
 
 /** The update that `serializeUpdate` serialized. */
 export function deserializeUpdate(update: SerializedUpdate): Update {
-  const { clientID, changes, workspaceEdit } = update;
+  const { clientID, changes, step } = update;
   return {
     clientID,
     changes: ChangeSet.fromJSON(changes),
-    ...(workspaceEdit === undefined ? {} : { effects: [workspaceEditEffect.of(workspaceEdit)] }),
+    ...(step === undefined ? {} : { effects: [sharedStepEffect.of(step)] }),
   };
 }

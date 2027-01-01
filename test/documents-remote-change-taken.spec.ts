@@ -86,9 +86,8 @@ describe("Documents-provider remote change of a saved document", function () {
     version = (await provider.getDocument(filePath)).startVersion;
     writes = 0;
     events = [];
-    for (const event of [DP_EVENTS.FILE_REMOTELY_CHANGED, DP_EVENTS.FILE_LOADED_AGAIN]) {
-      provider.on(event, () => events.push(event));
-    }
+    const event = DP_EVENTS.FILE_REMOTELY_CHANGED;
+    provider.on(event, () => events.push(event));
   });
 
   afterEach(async function () {
@@ -143,7 +142,7 @@ describe("Documents-provider remote change of a saved document", function () {
     assert.equal(provider.isModified(filePath), false);
   });
 
-  it("makes the editors load the document again when the author gives up the text", async function () {
+  it("has the text of the file when the author gives up the own text", async function () {
     await type(ChangeSet.of({ from: 0, insert: "Typed. " }, (FIRST + LAST).length));
     await invokeMain("documents-provider", {
       command: "load-from-disk",
@@ -152,7 +151,7 @@ describe("Documents-provider remote change of a saved document", function () {
 
     assert.equal(text(), FIRST + LAST);
     assert.equal(provider.isModified(filePath), false);
-    assert.deepEqual(events, [DP_EVENTS.FILE_LOADED_AGAIN]);
+    assert.deepEqual(events, [DP_EVENTS.FILE_REMOTELY_CHANGED]);
   });
 
   it("gives up the letters that the window had not sent yet", async function () {

@@ -78,10 +78,8 @@ export enum DP_EVENTS {
   // Opening/closing of files
   OPEN_FILE = "file-opened",
   CLOSE_FILE = "file-closed",
-  /** Another program changed the file of a document, and the document took the change. */
+  /** Another program changed the file of a document, and the document took the text of the file. */
   FILE_REMOTELY_CHANGED = "file-remotely-changed",
-  /** The author gave up the text of a document for that of its file. */
-  FILE_LOADED_AGAIN = "file-loaded-again",
   FILE_REMOTE_CHANGE_ERROR = "file-remote-change-error",
   FILES_SORTED = "files-sorted",
   FILE_PINNED = "file-pinned",
@@ -247,20 +245,28 @@ export const FILE_REMOVED_KEPT_CHANNEL = "file-removed-kept";
 export type SerializedChanges = readonly (number | readonly (number | string)[])[];
 
 /**
- * The edit of several documents that an update is a part of: its id, and
- * whether the update makes the edit, takes it back or makes it again. Each
- * editor of each of those documents has the edit as one step of its history,
- * so an undo in one of them takes the edit back in all.
+ * The step of the undo history that an update is, when the change is of more
+ * than one editor: its id, and whether the update makes the change, takes it
+ * back or makes it again. Each editor of each document that the step names has
+ * it in its history, so an undo in one of them takes it back in all.
+ *
+ * - `workspace-edit`: an edit of several documents, such as a rename.
+ * - `file`: the document took the text of its file.
+ * - `review`: a decision on proposed changes, also one that changes no text.
+ *
+ * An undo of the last two changes more than the text: the document authority
+ * gives back the state of the file and of the review too.
  */
-export interface WorkspaceEditStep {
+export interface SharedStep {
   id: string;
   change: "apply" | "undo" | "redo";
+  kind: "workspace-edit" | "file" | "review";
 }
 
 export interface SerializedUpdate {
   changes: SerializedChanges;
   clientID: string;
-  workspaceEdit?: WorkspaceEditStep;
+  step?: SharedStep;
 }
 
 /**

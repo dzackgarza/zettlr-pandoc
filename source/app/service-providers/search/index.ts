@@ -10,22 +10,21 @@
  * Description:     The part of the workspace search that belongs to the main
  *                  process. The workspace service finds the matches and makes
  *                  the edits of a replace (source/workspace-service/search).
- *                  This applies those edits through the journaled
- *                  workspace-edit transaction the reference rename owns,
- *                  because the document authority owns the open documents. It
- *                  also gives a window the texts of the open documents for
- *                  its search, and it runs the search of the agent API.
+ *                  This applies those edits as one edit of the workspace
+ *                  (WorkspaceEditProvider), so that Undo of the view and the
+ *                  undo of an editor take back the same step. It also gives a
+ *                  window the texts of the open documents for its search, and
+ *                  it runs the search of the agent API.
  *
  * END HEADER
  */
 
 import type { UnsavedDocument, UnsavedTexts } from "@dts/common/documents";
-import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
+import type { WorkspaceEditPlan } from "@dts/common/workspace-edit";
 import { handleInvokeChannel } from "source/app/util/handle-ipc-channel";
 import { unsavedDocumentTexts } from "source/app/util/unsaved-document-texts";
 import type {
   FileSearchResult,
-  ReplaceEdits,
   SearchOutcome,
   SearchQuery,
   UnsearchedFile,
@@ -33,11 +32,7 @@ import type {
 import type DocumentManager from "../documents";
 import type ProviderContract from "../provider-contract";
 import type { IPCMessage } from "../provider-contract";
-import {
-  runWorkspaceEditTransaction,
-  saveUpdatedBuffers,
-  type WorkspaceEditAuthority,
-} from "../references/workspace-edit-transaction";
+import type WorkspaceEditProvider from "../workspace-edits";
 import type WorkspaceServiceProvider from "../workspace-service";
 
 /** A search run to completion for the agent API. */
@@ -59,7 +54,15 @@ export type ReplaceOutcome =
     }
   | { status: "conflict"; documentPath: string };
 
-export type UndoReplaceOutcome = ReplaceOutcome | { status: "nothing-to-undo" };
+export type UndoReplaceOutcome =
+  | {
+      status: "undone";
+      /** The documents whose text changed after the replace, and which keep it. */
+      kept: string[];
+      /** The open documents that are undone but whose save was refused. */
+      unsaved: UnsavedDocument[];
+    }
+  | { status: "nothing-to-undo" };
 
 export type SearchProviderIPCContract = {
   /** The unsaved text of each Markdown document, which a search reads in place of its file. */
@@ -69,7 +72,7 @@ export type SearchProviderIPCContract = {
   };
   /** Applies the edits that the workspace service made for a replace. */
   "replace-in-files": {
-    request: { payload: ReplaceEdits };
+    request: { payload: WorkspaceEditPlan };
     response: ReplaceOutcome;
   };
   "undo-last-replace": {
@@ -81,21 +84,14 @@ export type SearchProviderIPCContract = {
 export type SearchProviderIPCAPI = IPCMessage<SearchProviderIPCContract>;
 
 export class SearchProvider implements ProviderContract {
-  /**
-   * The inverse of the last applied replace, fenced on the texts it
-   * produced; consumed by one undo.
-   */
-  private pendingUndo:
-    | { edits: WorkspaceTextEdit[]; expectedSourceHashes: Record<string, string> }
-    | undefined;
+  /** The step of the last replace, for the Undo of the view; consumed by one undo. */
+  private lastReplace: string | undefined;
 
   constructor(
     private readonly _service: Pick<WorkspaceServiceProvider, "invoke">,
-    /** The document authority: open Markdown buffers are searched and replaced through it. */
-    private readonly _documents: WorkspaceEditAuthority &
-      Pick<DocumentManager, "saveFile" | "loadedDocuments" | "unsavedText">,
-    /** Where the workspace-edit transaction keeps its journal. */
-    private readonly _journalDirectory: string,
+    /** The document authority: the search reads the unsaved texts of the open documents. */
+    private readonly _documents: Pick<DocumentManager, "loadedDocuments" | "unsavedText">,
+    private readonly _workspaceEdits: Pick<WorkspaceEditProvider, "applyAndSave" | "undoAndSave">,
   ) {
     handleInvokeChannel("search-provider", {
       "get-unsaved-texts": () => unsavedDocumentTexts(this._documents),
@@ -134,62 +130,31 @@ export class SearchProvider implements ProviderContract {
     return outcome.status === "ok" ? { ...outcome, results, notSearched } : outcome;
   }
 
-  /**
-   * Replaces through the journaled workspace-edit transaction: open buffers
-   * change through the authority, closed files on disk, and the inverse is
-   * kept for one undo.
-   */
-  private async replaceInFiles({
-    edits,
-    inverse,
-    expectedSourceHashes,
-  }: ReplaceEdits): Promise<ReplaceOutcome> {
-    const applied = await this.applyEdits(edits, expectedSourceHashes);
-    if (applied.outcome.status === "applied") {
-      this.pendingUndo = { edits: inverse, expectedSourceHashes: applied.resultingHashes };
+  /** Applies the edits of a replace, and keeps its step for one undo. */
+  private async replaceInFiles(plan: WorkspaceEditPlan): Promise<ReplaceOutcome> {
+    const outcome = await this._workspaceEdits.applyAndSave(plan);
+    if (outcome.status === "conflict") {
+      return { status: "conflict", documentPath: outcome.documentPath };
     }
-    return applied.outcome;
+    this.lastReplace = outcome.id;
+    return {
+      status: "applied",
+      documentsChanged: outcome.documentsChanged,
+      matchesReplaced: plan.edits.length,
+      unsaved: outcome.unsaved,
+    };
   }
 
-  /** Applies the last replace's inverse through the same transaction, once. */
+  /**
+   * Takes the last replace back, once, in each document that still has it: an
+   * undo in an editor took it back in all of them already.
+   */
   private async undoLastReplace(): Promise<UndoReplaceOutcome> {
-    if (this.pendingUndo === undefined) {
+    if (this.lastReplace === undefined) {
       return { status: "nothing-to-undo" };
     }
-    const { edits, expectedSourceHashes } = this.pendingUndo;
-    const { outcome } = await this.applyEdits(edits, expectedSourceHashes);
-    if (outcome.status === "applied") {
-      this.pendingUndo = undefined;
-    }
-    return outcome;
-  }
-
-  private async applyEdits(
-    edits: WorkspaceTextEdit[],
-    expectedSourceHashes: Record<string, string>,
-  ): Promise<{ outcome: ReplaceOutcome; resultingHashes: Record<string, string> }> {
-    const result = await runWorkspaceEditTransaction(this._documents, this._journalDirectory, {
-      edits,
-      expectedSourceHashes,
-    });
-    if (result.status === "conflict") {
-      return {
-        outcome: { status: "conflict", documentPath: result.documentPath },
-        resultingHashes: {},
-      };
-    }
-    const unsaved = await saveUpdatedBuffers(
-      async (documentPath) => await this._documents.saveFile(documentPath),
-      result.openBuffersUpdated,
-    );
-    return {
-      outcome: {
-        status: "applied",
-        documentsChanged: [...result.openBuffersUpdated, ...result.closedFilesWritten],
-        matchesReplaced: edits.length,
-        unsaved,
-      },
-      resultingHashes: result.resultingHashes,
-    };
+    const { kept, unsaved } = await this._workspaceEdits.undoAndSave(this.lastReplace);
+    this.lastReplace = undefined;
+    return { status: "undone", kept, unsaved };
   }
 }

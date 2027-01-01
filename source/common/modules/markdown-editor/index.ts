@@ -45,7 +45,7 @@ import type {
 import { mapAnnotationThroughChanges } from "@common/util/annotation-anchors";
 import type { PhraseDictionaryEntry } from "@common/util/phrase-dictionary";
 import { mapSuggestionThroughChanges } from "@common/util/review-suggestion-anchors";
-import { workspaceEditEffect } from "@common/util/serialize-change-set";
+import { sharedStepEffect } from "@common/util/serialize-change-set";
 import { boundedChangesBetween } from "@common/util/text-changes";
 import type { PlacedAnnotationSet } from "@dts/common/document-collaboration";
 import { DocumentType } from "@dts/common/documents";
@@ -450,7 +450,8 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
     for (const transaction of transactions) {
       if (transaction.isUserEvent("undo") || transaction.isUserEvent("redo")) {
         for (const effect of transaction.effects) {
-          if (effect.is(workspaceEditEffect)) {
+          // The authority takes back the others with the update itself.
+          if (effect.is(sharedStepEffect) && effect.value.kind === "workspace-edit") {
             this.emit("workspace-edit-step", effect.value);
           }
         }

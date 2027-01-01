@@ -775,7 +775,7 @@ The packaged application settled each point that a text can show. The case of [c
 | 1 | `![[x]]` (5.1) | The source shows. No chip, no image. | `wikilinks.embed` |
 | 2 | Right-click on a drawn wikilink chip and on a drawn reference chip (5.7, 8.6) | The menu of the source opens on the drawn chip too ([issue 299](https://github.com/dzackgarza/zettlr-pandoc/issues/299)). | `wikilinks.menu-chip`, `references.menu-chip` |
 | 2 | Right-click on `[-@fig:]` (7.7) | It is drawn as an unknown key, so the citation menu opens: `[-@fig:]`, `fig`. | `citations.menu-type` |
-| 2 | Right-click on a citation with a Pandoc error (7.7) | No text gives this state, because Pandoc reads only the citations (source/app/service-providers/references/pandoc-citations.ts:97-133). | None |
+| 2 | Right-click on a citation with a Pandoc error (7.7) | No text gives this state, because Pandoc reads only the citations (source/app/service-providers/workspace-edits/pandoc-citations.ts:97-133). | None |
 | 3 | "Remove link" on an autolink (4) | The text does not change. | `autolinks.remove` |
 | 4 | A cluster with `@{fig:key}` (8.2) | At the reference revision it stopped the application ([issue 257](https://github.com/dzackgarza/zettlr-pandoc/issues/257)). It is now drawn as the form without braces. | `references.braces`, `references.braces-mod-click` |
 | 5 | Text and set of the Flowmark findings on references (8.8) | They belong to the cases of [checks.md](checks.md). | None here |

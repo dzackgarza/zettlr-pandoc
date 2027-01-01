@@ -14,8 +14,8 @@ import {
   Transaction,
   type TransactionSpec,
 } from "@codemirror/state";
-import { workspaceEditEffect } from "@common/util/serialize-change-set";
-import type { WorkspaceEditStep } from "@dts/common/documents";
+import { sharedStepEffect } from "@common/util/serialize-change-set";
+import type { SharedStep } from "@dts/common/documents";
 import { documentAuthority } from "source/common/modules/markdown-editor/plugins/remote-doc";
 import { undoHistory } from "source/common/modules/markdown-editor/util/undo-history";
 
@@ -23,7 +23,7 @@ import { undoHistory } from "source/common/modules/markdown-editor/util/undo-his
 class Editor {
   state: EditorState;
   /** The steps that the editor's own undo and redo made. */
-  readonly steps: WorkspaceEditStep[] = [];
+  readonly steps: SharedStep[] = [];
   private time = 0;
 
   constructor(doc: string) {
@@ -47,13 +47,13 @@ class Editor {
   }
 
   /** The part of a step in this document, from the authority. */
-  receive(step: WorkspaceEditStep, changes: ChangeSpec): void {
+  receive(step: SharedStep, changes: ChangeSpec): void {
     this.confirm();
     this.state = receiveUpdates(this.state, [
       {
         clientID: "reference-rename",
         changes: ChangeSet.of(changes, this.state.doc.length),
-        effects: [workspaceEditEffect.of(step)],
+        effects: [sharedStepEffect.of(step)],
       },
     ]).state;
   }
@@ -74,7 +74,7 @@ class Editor {
       dispatch: (tr) => {
         this.state = tr.state;
         for (const effect of tr.effects) {
-          if (effect.is(workspaceEditEffect)) {
+          if (effect.is(sharedStepEffect)) {
             this.steps.push(effect.value);
           }
         }
@@ -109,51 +109,66 @@ describe("An edit of several documents in the undo history (#339)", function () 
     const editor = new Editor(DEFINITION);
     editor.type(KEY_END, "q");
     const typed = editor.text;
-    editor.receive({ id: "r", change: "apply" }, replaced(typed, "@sec:one", "@sec:oneq"));
+    editor.receive(
+      { id: "r", change: "apply", kind: "workspace-edit" },
+      replaced(typed, "@sec:one", "@sec:oneq"),
+    );
     const renamed = editor.text;
     assert.equal(renamed, "# One {#sec:oneq}\n\nSee @sec:oneq.\n");
 
     assert.deepEqual(editor.undoAll(), [typed, DEFINITION]);
-    assert.deepEqual(editor.steps, [{ id: "r", change: "undo" }]);
+    assert.deepEqual(editor.steps, [{ id: "r", change: "undo", kind: "workspace-edit" }]);
     editor.run(redo);
     editor.run(redo);
     assert.equal(editor.text, renamed);
-    assert.deepEqual(editor.steps.at(-1), { id: "r", change: "redo" });
+    assert.deepEqual(editor.steps.at(-1), { id: "r", change: "redo", kind: "workspace-edit" });
   });
 
   it("is a step of a document that has no place of its own", function () {
     const text = "# One {#sec:one}\n";
     const editor = new Editor(text);
     editor.type(KEY_END, "q");
-    editor.receive({ id: "r", change: "apply" }, []);
+    editor.receive({ id: "r", change: "apply", kind: "workspace-edit" }, []);
 
     editor.run(undo);
     assert.equal(editor.text, "# One {#sec:oneq}\n");
-    assert.deepEqual(editor.steps, [{ id: "r", change: "undo" }]);
+    assert.deepEqual(editor.steps, [{ id: "r", change: "undo", kind: "workspace-edit" }]);
     editor.run(undo);
     assert.equal(editor.text, text);
   });
 
   it("leaves the history when another editor takes it back, and comes back with its redo", function () {
     const editor = new Editor("See @a.\n");
-    editor.receive({ id: "r", change: "apply" }, replaced("See @a.\n", "@a", "@bb"));
+    editor.receive(
+      { id: "r", change: "apply", kind: "workspace-edit" },
+      replaced("See @a.\n", "@a", "@bb"),
+    );
     editor.type(editor.text.length, "More.");
 
-    editor.receive({ id: "r", change: "undo" }, replaced(editor.text, "@bb", "@a"));
+    editor.receive(
+      { id: "r", change: "undo", kind: "workspace-edit" },
+      replaced(editor.text, "@bb", "@a"),
+    );
     assert.equal(editor.text, "See @a.\nMore.");
     assert.equal(undoDepth(editor.state), 1, "only the typing is left to undo");
 
-    editor.receive({ id: "r", change: "redo" }, replaced(editor.text, "@a", "@bb"));
+    editor.receive(
+      { id: "r", change: "redo", kind: "workspace-edit" },
+      replaced(editor.text, "@a", "@bb"),
+    );
     assert.equal(editor.text, "See @bb.\nMore.");
     assert.deepEqual([undoDepth(editor.state), redoDepth(editor.state)], [2, 0]);
     assert.deepEqual(editor.undoAll(), ["See @a.\nMore.", "See @a.\n"]);
-    assert.deepEqual(editor.steps, [{ id: "r", change: "undo" }]);
+    assert.deepEqual(editor.steps, [{ id: "r", change: "undo", kind: "workspace-edit" }]);
   });
 
   it("is not in the typing around it", function () {
     const editor = new Editor("@a");
     editor.type(2, "x");
-    editor.receive({ id: "r", change: "apply" }, { from: 0, to: 2, insert: "@b" });
+    editor.receive(
+      { id: "r", change: "apply", kind: "workspace-edit" },
+      { from: 0, to: 2, insert: "@b" },
+    );
     editor.type(3, "y");
     assert.deepEqual(editor.undoAll(), ["@bx", "@ax", "@a"]);
   });
@@ -182,12 +197,15 @@ describe("An edit of several documents in the undo history (#339)", function () 
         } else if (kind === 4) {
           editor.run(redo);
         } else if (isApplied === undefined) {
-          editor.receive({ id: "r", change: "apply" }, replaced(editor.text, "@k", "@lll"));
+          editor.receive(
+            { id: "r", change: "apply", kind: "workspace-edit" },
+            replaced(editor.text, "@k", "@lll"),
+          );
           isApplied = true;
         } else {
           const undoes = editor.text.includes("@lll");
           editor.receive(
-            { id: "r", change: undoes ? "undo" : "redo" },
+            { id: "r", change: undoes ? "undo" : "redo", kind: "workspace-edit" },
             undoes ? replaced(editor.text, "@lll", "@k") : replaced(editor.text, "@k", "@lll"),
           );
         }

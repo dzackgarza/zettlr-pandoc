@@ -202,7 +202,7 @@
   document first, and `fixEdits` takes its
   fixes in source order, skipping overlaps. The dialog shows the count per
   rule and per document; on confirmation `commit-fix-all` applies that plan
-  through `runWorkspaceEditTransaction`, which refuses the whole plan when a
+  through `WorkspaceEditProvider`, which refuses the whole plan when a
   document changed after its hash was taken. One pass applies one round of
   fixes; a fix that exposes another needs a second run.
 - **TeX command completion offers what `tex/unknown-command` accepts.** The

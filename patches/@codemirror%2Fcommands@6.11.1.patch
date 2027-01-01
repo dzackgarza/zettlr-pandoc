@@ -102,13 +102,13 @@ index 185ab403bab982d36578382010692bd9281442f2..9dd3ff608f6fd986ffad8ad31ee623ea
      }
 +    // Takes in the part of an edit of several documents that changed this
 +    // one. Its inverse goes on the branch where a local edit, undo or redo
-+    // would put it, and the event that it takes back leaves the other branch.
++    // would put it. What it takes back leaves the other branch; a new edit empties it.
 +    addShared(event, { id, undoes }, config, mapping) {
 +        let from = undoes ? this.done : this.undone, to = undoes ? this.undone : this.done;
 +        let index = sharedEventIndex(config, from, id);
 +        if (undoes ? index < 0 : sharedEventIndex(config, to, id) > -1)
 +            return this.addMapping(mapping);
-+        from = index < 0 ? addMappingToBranch(from, mapping) : dropEvent(from, index, mapping);
++        from = index < 0 ? none : dropEvent(from, index, mapping);
 +        to = updateBranch(to, to.length, config.minDepth, event);
 +        return undoes ? new HistoryState(from, to) : new HistoryState(to, from);
 +    }
@@ -277,13 +277,13 @@ index aa9a65a5b07cb2f5d599975e37c777be78b5f771..97fbfefd6b06f69c742c9584eb69836c
      }
 +    // Takes in the part of an edit of several documents that changed this
 +    // one. Its inverse goes on the branch where a local edit, undo or redo
-+    // would put it, and the event that it takes back leaves the other branch.
++    // would put it. What it takes back leaves the other branch; a new edit empties it.
 +    addShared(event, { id, undoes }, config, mapping) {
 +        let from = undoes ? this.done : this.undone, to = undoes ? this.undone : this.done;
 +        let index = sharedEventIndex(config, from, id);
 +        if (undoes ? index < 0 : sharedEventIndex(config, to, id) > -1)
 +            return this.addMapping(mapping);
-+        from = index < 0 ? addMappingToBranch(from, mapping) : dropEvent(from, index, mapping);
++        from = index < 0 ? none : dropEvent(from, index, mapping);
 +        to = updateBranch(to, to.length, config.minDepth, event);
 +        return undoes ? new HistoryState(from, to) : new HistoryState(to, from);
 +    }

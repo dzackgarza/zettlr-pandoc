@@ -34,8 +34,8 @@ import path from "path";
 import type DocumentManager from "source/app/service-providers/documents";
 import { CollaborationStore } from "source/app/service-providers/documents/collaboration-store";
 import LogProvider from "source/app/service-providers/log";
-import ReferenceProvider from "source/app/service-providers/references";
-import { runWorkspaceEditTransaction } from "source/app/service-providers/references/workspace-edit-transaction";
+import WorkspaceEditProvider from "source/app/service-providers/workspace-edits";
+import { runWorkspaceEditTransaction } from "source/app/service-providers/workspace-edits/workspace-edit-transaction";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { appListeners, userData } from "./headless-electron-harness.cjs";
 import { invokeMain } from "./main-ipc";
@@ -274,7 +274,7 @@ describe("Documents-provider edits of a document with annotations", function () 
     // The next start: the references provider recovers the journal before a
     // document loads.
     provider = await bootDocumentManager([root]);
-    const references = new ReferenceProvider(
+    const references = new WorkspaceEditProvider(
       new LogProvider(),
       workspaceServiceDouble(),
       provider,

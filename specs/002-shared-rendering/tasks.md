@@ -115,7 +115,7 @@ Agent: standard
     acceptance = "editor-configuration-ownership; e2e markdown-rendering, editor-theme-mode"
 
 ### Unit U09: T010
-Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/app/service-providers/references/**, source/app/service-providers/commands/rename-reference.ts, source/app/util/workspace-edit-proposal.ts, source/win-main/**, test/**
+Paths: packages/pandoc-editor/**, source/common/modules/markdown-editor/**, source/app/service-providers/workspace-edits/**, source/app/service-providers/commands/rename-reference.ts, source/app/util/workspace-edit-proposal.ts, source/win-main/**, test/**
 Budget: 4h
 Agent: standard
 - [x] T010 id = "T010"

@@ -2,16 +2,20 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        ReferenceProvider class
+ * Contains:        WorkspaceEditProvider class
  * CVM-Role:        Service Provider
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
  *
- * Description:     Applies the rename of a reference label and its undo to
- *                  the open documents and the closed files, and finishes a
- *                  workspace edit that a stop of the application interrupted.
- *                  The labels of the workspace and the preview of a rename
- *                  belong to the workspace service.
+ * Description:     Applies each edit of several documents that an action of
+ *                  the author causes (the rename of a reference label or a
+ *                  tag, the link update after a move, Replace All, Fix All)
+ *                  to the open documents and the closed files. Each is one
+ *                  step of the undo history of each open document that it
+ *                  names, and an undo of the step takes it back in all of
+ *                  them. It also finishes an edit that a stop of the
+ *                  application interrupted. The commands make the edits;
+ *                  nothing else applies one.
  *
  * END HEADER
  */
@@ -20,13 +24,17 @@ import type { ChangeSet } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
 import isErrnoException from "@common/util/is-errno-exception";
 import { boundedChangesBetween } from "@common/util/text-changes";
-import type { WorkspaceEditStep } from "@dts/common/documents";
-import type { CommitRenameOutcome, RenameStepOutcome } from "@dts/common/reference-rename";
-import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
+import { recordUndoStep } from "@common/util/undo-steps";
+import type { SaveFileResult, SharedStep, UnsavedDocument } from "@dts/common/documents";
 import type {
-  WorkspaceReferenceEdit,
-  WorkspaceTextEdit,
-} from "@dzack/pandoc-editor/references/types";
+  SavedWorkspaceEdit,
+  WorkspaceEditConflict,
+  WorkspaceEditOutcome,
+  WorkspaceEditPlan,
+  WorkspaceEditStepOutcome,
+} from "@dts/common/workspace-edit";
+import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
+import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
 import type LogProvider from "@providers/log";
 import { randomUUID } from "crypto";
 import { readFile } from "fs/promises";
@@ -40,11 +48,12 @@ import {
   type JournalRecoveryAuthority,
   recoverWorkspaceEditJournal,
   runWorkspaceEditTransaction,
+  saveUpdatedBuffers,
   type WorkspaceEditAuthority,
 } from "./workspace-edit-transaction";
 
-/** A document of a rename, and whether its text has the rename at present. */
-interface RenamedDocument extends EditedDocument {
+/** A document of a workspace edit, and whether its text has the edit at present. */
+interface StepDocument extends EditedDocument {
   applied: boolean;
 }
 
@@ -52,16 +61,17 @@ interface RenamedDocument extends EditedDocument {
 interface PlannedStep {
   edits: WorkspaceTextEdit[];
   expectedSourceHashes: Record<string, string>;
-  changed: RenamedDocument[];
+  changed: StepDocument[];
   kept: string[];
 }
 
 /**
  * The document authority: the text of the open documents, the edits of a
- * transaction to them, and the stored working texts that the recovery of the
- * journal restores.
+ * transaction to them, their save, and the stored working texts that the
+ * recovery of the journal restores.
  */
-export type ReferenceDocumentAuthority = WorkspaceEditAuthority & JournalRecoveryAuthority;
+export type WorkspaceEditDocuments = WorkspaceEditAuthority &
+  JournalRecoveryAuthority & { saveFile: (filePath: string) => Promise<SaveFileResult> };
 
 /** The text of a file that no editor holds; undefined when the file is gone. */
 async function closedText(filePath: string): Promise<string | undefined> {
@@ -97,16 +107,19 @@ function editsThatFit(
   return fits ? edits : undefined;
 }
 
-export default class ReferenceProvider extends ProviderContract {
-  /** The documents of each rename of this session, by the id of its step. */
-  private readonly _renames = new Map<string, RenamedDocument[]>();
-  /** The last undo or redo: each one starts from the texts that the one before it left. */
-  private _lastStep: Promise<unknown> = Promise.resolve();
+export default class WorkspaceEditProvider extends ProviderContract {
+  /** The documents of each edit that an undo can still reach, by the id of its step. */
+  private readonly _edits = new Map<string, StepDocument[]>();
+  /**
+   * The last transaction: each one starts from the texts that the one before
+   * it left, and the journal holds one at a time.
+   */
+  private _last: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly _logger: LogProvider,
     private readonly _service: Pick<WorkspaceServiceProvider, "invoke">,
-    private readonly _authority: ReferenceDocumentAuthority,
+    private readonly _authority: WorkspaceEditDocuments,
     /** Application data directory holding the workspace-edit journal */
     private readonly _journalDirectory: string,
   ) {
@@ -121,13 +134,13 @@ export default class ReferenceProvider extends ProviderContract {
     const restored = await recoverWorkspaceEditJournal(this._journalDirectory, this._authority);
     if (restored.length > 0) {
       this._logger.warning(
-        `[Reference Provider] Restored ${restored.length} document(s) from an interrupted workspace edit`,
+        `[Workspace Edit Provider] Restored ${restored.length} document(s) from an interrupted workspace edit`,
         restored,
       );
     }
   }
 
-  /** Has the workspace index read the files again, so that the next rename finds the new labels. */
+  /** Has the workspace index read the files again: the next plan is made from its texts. */
   private async indexWrittenFiles(filePaths: string[]): Promise<void> {
     await this._service.invoke("workspace-index", {
       command: "files-changed",
@@ -135,50 +148,45 @@ export default class ReferenceProvider extends ProviderContract {
     });
   }
 
+  private async inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const outcome = this._last.then(run);
+    this._last = outcome.catch(() => undefined);
+    return await outcome;
+  }
+
   /**
-   * Applies a previewed rename to every open document and closed file that it
-   * names.
+   * Applies an edit that the author saw to every open document and closed
+   * file that it names, and leaves the open documents unsaved.
    *
    * The journaled workspace-edit transaction owns the whole sequence: it
-   * re-verifies EVERY document named in edit.expectedSourceHashes against
-   * current reality before touching anything (open buffers through the
-   * document authority, closed files re-read from disk), aborts the ENTIRE
-   * operation on any mismatch, and rolls every buffer and file back if a
-   * later step fails. The rename is one step of the undo history of each open
-   * document that the edit names; this method records its documents, so that
-   * an undo of the step takes the rename back in all of them.
-   *
-   * @param   {WorkspaceReferenceEdit}        edit  The previewed edit to apply
-   *
-   * @return  {Promise<CommitRenameOutcome>}        The typed commit outcome
+   * compares each document named in `expectedSourceHashes` with its present
+   * text before it changes anything (open buffers through the document
+   * authority, closed files read from disk), refuses the whole edit on a
+   * mismatch, and rolls every buffer and file back if a later step fails. The
+   * edit is one step of the undo history of each open document that it names;
+   * this method records its documents, so that an undo of the step takes the
+   * edit back in all of them.
    */
-  public async commitRename(edit: WorkspaceReferenceEdit): Promise<CommitRenameOutcome> {
+  public async apply(plan: WorkspaceEditPlan): Promise<WorkspaceEditOutcome> {
+    return await this.inTurn(async () => await this._apply(plan));
+  }
+
+  private async _apply(plan: WorkspaceEditPlan): Promise<WorkspaceEditOutcome> {
     const id = randomUUID();
     const result = await runWorkspaceEditTransaction(this._authority, this._journalDirectory, {
-      edits: edit.edits,
-      expectedSourceHashes: edit.expectedSourceHashes,
-      step: { id, change: "apply" },
+      edits: plan.edits,
+      expectedSourceHashes: plan.expectedSourceHashes,
+      step: { id, change: "apply", kind: "workspace-edit" },
     });
-
     if (result.status === "conflict") {
-      return {
-        status: "conflict",
-        conflict: {
-          status: "conflict",
-          documentPath: result.documentPath,
-          expectedSourceHash: result.expectedSourceHash,
-          actualSourceHash: result.actualSourceHash,
-        },
-      };
+      return result;
     }
-
-    this._renames.set(
+    recordUndoStep(
+      this._edits,
       id,
       result.documents.map((document) => ({ ...document, applied: true })),
     );
-
     await this.indexWrittenFiles(result.closedFilesWritten);
-
     return {
       status: "applied",
       id,
@@ -188,36 +196,55 @@ export default class ReferenceProvider extends ProviderContract {
   }
 
   /**
-   * Takes a rename back in each document that has it, or makes it again in
+   * Applies an edit, and then saves each open document that it changed, as
+   * the Replace All of VS Code does. A refused save leaves the edit in its
+   * buffer and is in `unsaved`.
+   */
+  public async applyAndSave(
+    plan: WorkspaceEditPlan,
+  ): Promise<SavedWorkspaceEdit | WorkspaceEditConflict> {
+    const outcome = await this.apply(plan);
+    if (outcome.status === "conflict") {
+      return outcome;
+    }
+    const { id, openBuffersUpdated, closedFilesWritten } = outcome;
+    return {
+      status: "applied",
+      id,
+      documentsChanged: [...openBuffersUpdated, ...closedFilesWritten],
+      unsaved: await saveUpdatedBuffers(
+        async (documentPath) => await this._authority.saveFile(documentPath),
+        openBuffersUpdated,
+      ),
+    };
+  }
+
+  /**
+   * Takes an edit back in each document that has it, or makes it again in
    * each that does not.
    *
    * As in VS Code, one undo is for every file of the edit, and a file whose
    * text changed since stays as it is and is named. An open document keeps
    * what its author wrote since: the step changes only the places that still
-   * hold the text of the rename.
+   * hold the text of the edit.
    *
-   * @param   {WorkspaceEditStep}  step        The rename, and "undo" or "redo"
-   * @param   {string}             editorPath  The document whose editor did its own part
-   *                                           of the step already, from its history
+   * @param   {SharedStep}  step        The edit, and "undo" or "redo"
+   * @param   {string}      editorPath  The document whose editor did its own part
+   *                                    of the step already, from its history
    *
-   * @return  {Promise<RenameStepOutcome>}     The other documents
+   * @return  {Promise<WorkspaceEditStepOutcome>}  The other documents
    */
-  public async stepRename(
-    step: WorkspaceEditStep,
-    editorPath?: string,
-  ): Promise<RenameStepOutcome> {
-    const outcome = this._lastStep.then(async () => await this._stepRename(step, editorPath));
-    this._lastStep = outcome.catch(() => undefined);
-    return await outcome;
+  public async step(step: SharedStep, editorPath?: string): Promise<WorkspaceEditStepOutcome> {
+    return await this.inTurn(async () => await this._step(step, editorPath));
   }
 
-  private async _stepRename(
-    step: WorkspaceEditStep,
+  private async _step(
+    step: SharedStep,
     editorPath: string | undefined,
-  ): Promise<RenameStepOutcome> {
-    const documents = this._renames.get(step.id);
+  ): Promise<WorkspaceEditStepOutcome> {
+    const documents = this._edits.get(step.id);
     if (documents === undefined) {
-      throw new Error(trans("The rename is no longer available. No file changed."));
+      throw new Error(trans("The edit is no longer available. No file changed."));
     }
     const applied = step.change !== "undo";
     for (const document of documents) {
@@ -245,7 +272,7 @@ export default class ReferenceProvider extends ProviderContract {
         document.applied = applied;
       }
       await this.indexWrittenFiles(result.closedFilesWritten);
-      // The document of the label can have no reference to it.
+      // A document of the edit can have no change: that of a label without a reference.
       return {
         changed: [...new Set(plan.edits.map((edit) => edit.documentPath))],
         kept: plan.kept,
@@ -253,8 +280,25 @@ export default class ReferenceProvider extends ProviderContract {
     }
   }
 
-  /** The edits that give the documents the rename or take it from them, for their present texts. */
-  private async _planStep(documents: RenamedDocument[], applied: boolean): Promise<PlannedStep> {
+  /**
+   * Takes an edit back that was saved in its documents, and saves them again.
+   * A document that the step left as it is stays unsaved if it was.
+   */
+  public async undoAndSave(
+    id: string,
+  ): Promise<WorkspaceEditStepOutcome & { unsaved: UnsavedDocument[] }> {
+    const outcome = await this.step({ id, change: "undo", kind: "workspace-edit" });
+    const unsaved = await saveUpdatedBuffers(
+      async (documentPath) => await this._authority.saveFile(documentPath),
+      outcome.changed.filter(
+        (documentPath) => this._authority.readBufferContent(documentPath) !== undefined,
+      ),
+    );
+    return { ...outcome, unsaved };
+  }
+
+  /** The edits that give the documents the edit or take it from them, for their present texts. */
+  private async _planStep(documents: StepDocument[], applied: boolean): Promise<PlannedStep> {
     const plan: PlannedStep = { edits: [], expectedSourceHashes: {}, changed: [], kept: [] };
     for (const document of documents) {
       if (document.applied === applied) {
@@ -292,6 +336,6 @@ export default class ReferenceProvider extends ProviderContract {
   }
 
   public async shutdown(): Promise<void> {
-    this._logger.verbose("Reference provider shutting down ...");
+    this._logger.verbose("Workspace edit provider shutting down ...");
   }
 }

@@ -170,6 +170,7 @@ import { changeDocuments } from "@common/util/change-documents";
 import { documentCitationDatabase } from "@common/util/document-citation-database";
 import { reportError } from "@common/util/error-reporting";
 import { isTextFile } from "@common/util/file-extention-checks";
+import { showKeptDocuments } from "@common/util/kept-documents";
 import makeValidUri from "@common/util/make-valid-uri";
 import { onCitationDataChange } from "@common/util/rendered-citations";
 import { runRecoverably } from "@common/util/run-recoverably";
@@ -181,11 +182,11 @@ import {
   DP_EVENTS,
   type EditorEdits,
   type OpenDocument,
-  type WorkspaceEditStep,
+  type SharedStep,
 } from "@dts/common/documents";
 import type { CodeFileDescriptor, MDFileDescriptor } from "@dts/common/fsal";
-import type { CommitRenameOutcome, RenameStepOutcome } from "@dts/common/reference-rename";
 import { isEditorCommandName } from "@dts/common/shortcut-names";
+import type { WorkspaceEditOutcome, WorkspaceEditStepOutcome } from "@dts/common/workspace-edit";
 import { CITEPROC_MAIN_DB } from "@dzack/pandoc-editor/references/citation-database";
 import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/compute-reference-edits";
 import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
@@ -654,19 +655,7 @@ const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
     return;
   }
 
-  if (event === DP_EVENTS.FILE_LOADED_AGAIN) {
-    // The document has the text of its file again, and the author gave up
-    // their own. The editor makes its state anew, so no undo brings a part of
-    // that text back into another one.
-    //
-    // Drop the review first. The provider froze or ended it with the text that
-    // went. Leaving it set would let the reload restore accept/reject controls
-    // over the text of the file. Rejecting one of those phantom chunks would
-    // reinstate the stale review reference, and with the provider's review gone
-    // the save gate would not stop that text being written over the file.
-    document.editor.clearReviewDiffSession();
-    reloadDocument(document);
-  } else if (event === DP_EVENTS.FILE_REMOTELY_CHANGED || event === DP_EVENTS.FILE_SAVED) {
+  if (event === DP_EVENTS.FILE_REMOTELY_CHANGED || event === DP_EVENTS.FILE_SAVED) {
     // The file has another text: of this application, or of another program.
     // The editor has it or gets it as a change of its text (TEXT_CHANGED).
     // The descriptor can name, e.g., another library.
@@ -1261,11 +1250,14 @@ function listenToEditor(document: PaneDocument): void {
     }, trans("Workspace rename"));
   });
 
-  // An undo or a redo in this document was for a rename of several.
-  editor.on("workspace-edit-step", (step: WorkspaceEditStep) => {
-    void runRecoverably(async () => {
-      await stepWorkspaceRename(step, unconfirmedEdits(editor.state, path));
-    }, trans("Workspace rename"));
+  // An undo or a redo in this document was for an edit of several.
+  editor.on("workspace-edit-step", (step: SharedStep) => {
+    void runRecoverably(
+      async () => {
+        await stepWorkspaceEdit(step, unconfirmedEdits(editor.state, path));
+      },
+      step.change === "undo" ? trans("Undo") : trans("Redo"),
+    );
   });
 }
 
@@ -1580,7 +1572,7 @@ async function applyWorkspaceRename(): Promise<void> {
   }
   const { document, intent, id, documents } = prompt;
 
-  const outcome: CommitRenameOutcome = await ipcRenderer.invoke("application", {
+  const outcome: WorkspaceEditOutcome = await ipcRenderer.invoke("application", {
     command: "commit-reference-rename",
     payload: { id, edits: unconfirmedEdits(document.editor.state, document.path) },
   });
@@ -1589,7 +1581,7 @@ async function applyWorkspaceRename(): Promise<void> {
     showToast(
       trans(
         "Rename aborted: %s changed concurrently. No document was modified.",
-        outcome.conflict.documentPath,
+        outcome.documentPath,
       ),
       "error",
     );
@@ -1605,7 +1597,7 @@ async function applyWorkspaceRename(): Promise<void> {
       label: trans("Undo"),
       onAction: () => {
         void runRecoverably(async () => {
-          await stepWorkspaceRename({ id: outcome.id, change: "undo" });
+          await stepWorkspaceEdit({ id: outcome.id, change: "undo", kind: "workspace-edit" });
         }, trans("Workspace rename"));
       },
     },
@@ -1613,32 +1605,24 @@ async function applyWorkspaceRename(): Promise<void> {
 }
 
 /**
- * Takes a rename back, or makes it again, in every document of it. After an
+ * Takes an edit of several documents back, or makes it again, in every document of it. After an
  * undo or a redo in an editor the other documents follow, and `edits` are of
- * that editor. As in VS Code, a file that changed after the rename keeps its
+ * that editor. As in VS Code, a file that changed after the edit keeps its
  * text, and the message names it.
  */
-async function stepWorkspaceRename(step: WorkspaceEditStep, edits?: EditorEdits): Promise<void> {
-  const { changed, kept }: RenameStepOutcome = await ipcRenderer.invoke("application", {
-    command: "step-reference-rename",
+async function stepWorkspaceEdit(step: SharedStep, edits?: EditorEdits): Promise<void> {
+  const { changed, kept }: WorkspaceEditStepOutcome = await ipcRenderer.invoke("application", {
+    command: "step-workspace-edit",
     payload: { step, edits },
   });
   if (changed.length > 0) {
     showToast(
       step.change === "undo"
-        ? trans("The rename is undone in %s documents.", changed.length)
-        : trans("The rename is made again in %s documents.", changed.length),
+        ? trans("Undone in %s documents.", changed.length)
+        : trans("Made again in %s documents.", changed.length),
     );
   }
-  if (kept.length > 0) {
-    showToast(
-      trans(
-        "These files changed after the rename and keep their text: %s",
-        kept.map((file) => pathBasename(file)).join(", "),
-      ),
-      "error",
-    );
-  }
+  showKeptDocuments(kept);
 }
 
 /** Marks the matches of the workspace search in a document of its results. */

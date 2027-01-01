@@ -303,7 +303,6 @@ export class WorkspaceSearch implements ServiceProvider {
     }
 
     const edits: WorkspaceTextEdit[] = [];
-    const inverse: WorkspaceTextEdit[] = [];
     const expectedSourceHashes: Record<string, string> = {};
     const documents: ProposedDocument[] = [];
     for (const { documentPath, sourceHash, ranges } of targets) {
@@ -317,29 +316,23 @@ export class WorkspaceSearch implements ServiceProvider {
         return { status: "conflict", documentPath };
       }
 
-      // Each edit is expressed in the source's own offsets; the inverse has
-      // to be expressed in the offsets the replace produces, so it carries
-      // the length the replacements ahead of it added or took away.
-      const documentEdits: WorkspaceTextEdit[] = [];
-      let shift = 0;
-      for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
-        const matched = source.slice(range.from, range.to);
-        const insert = expandReplacement(matched, compiled.pattern, replacement, preserveCase);
-        documentEdits.push({ documentPath, range, insert });
-        inverse.push({
-          documentPath,
-          range: { from: range.from + shift, to: range.from + shift + insert.length },
-          insert: matched,
-        });
-        shift += insert.length - (range.to - range.from);
-      }
+      const documentEdits = ranges.map((range) => ({
+        documentPath,
+        range,
+        insert: expandReplacement(
+          source.slice(range.from, range.to),
+          compiled.pattern,
+          replacement,
+          preserveCase,
+        ),
+      }));
       edits.push(...documentEdits);
       expectedSourceHashes[documentPath] = sourceHash;
       documents.push({ documentPath, source, target: editedText(source, documentEdits) });
     }
     return {
       status: "plan",
-      replace: { edits, inverse, expectedSourceHashes },
+      replace: { edits, expectedSourceHashes },
       documents: previewOf(documents),
     };
   }

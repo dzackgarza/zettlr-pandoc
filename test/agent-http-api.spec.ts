@@ -67,6 +67,7 @@ import { parse as parseDirectory } from "source/app/service-providers/fsal/fsal-
 import { readDocumentFile } from "source/app/service-providers/fsal/util/document-file";
 import LogProvider from "source/app/service-providers/log";
 import { SearchProvider } from "source/app/service-providers/search";
+import WorkspaceEditProvider from "source/app/service-providers/workspace-edits";
 import { createIgnoreFilter, EVERY_FILE_TYPE } from "source/common/util/ignore-rules";
 import type { DirectoryListing } from "source/types/common/fsal";
 import { readDirectoryRecursivelyFromDisk } from "source/workspace-service/workspace-index/read-directory";
@@ -328,10 +329,11 @@ describe("Agent HTTP API (OpenAPI / REST)", function () {
   // workspace service reads the real files, and open documents are read
   // through the real document manager, so it sees what the editor shows.
   function createSearch(): SearchProvider {
+    const service = workspaceServiceOnDisk(() => openWorkspaces);
     return new SearchProvider(
-      workspaceServiceOnDisk(() => openWorkspaces),
+      service,
       provider,
-      userData,
+      new WorkspaceEditProvider(new LogProvider(), service, provider, userData),
     );
   }
 

@@ -21,7 +21,7 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import serializeChangeSet from "@common/util/serialize-change-set";
 import type { AgentEventType } from "@dts/common/agent-api";
-import type { SerializedUpdate } from "@dts/common/documents";
+import type { SerializedUpdate, SharedStep } from "@dts/common/documents";
 import { sha256Text } from "@dzack/pandoc-editor/util/sha256";
 import { strict as assert } from "assert";
 import { mkdtempSync, rmSync } from "fs";
@@ -97,6 +97,10 @@ export class DocumentAuthority implements CollaborationDocumentAuthority {
     return documentId === this.documentId && this.open ? this.text.toString() : undefined;
   }
 
+  workingDocumentText(documentId: string): Text | undefined {
+    return documentId === this.documentId && this.open ? this.text : undefined;
+  }
+
   async readDiskText(documentPath: string): Promise<string> {
     assert.equal(documentPath, this.documentPath);
     return this.diskText;
@@ -110,10 +114,14 @@ export class DocumentAuthority implements CollaborationDocumentAuthority {
     return documentId === this.documentId && this.text.toString() !== this.diskText;
   }
 
-  prepareWorkingTextReplacement(documentId: string, nextText: string): PreparedDocumentMutation {
+  prepareWorkingTextReplacement(
+    documentId: string,
+    nextText: string,
+    step?: SharedStep,
+  ): PreparedDocumentMutation {
     assert.equal(documentId, this.documentId);
     const currentText = this.text.toString();
-    if (currentText === nextText) {
+    if (currentText === nextText && step === undefined) {
       return { documentId, documentPath: this.documentPath, change: undefined };
     }
     let prefix = 0;
@@ -145,6 +153,7 @@ export class DocumentAuthority implements CollaborationDocumentAuthority {
     const update: SerializedUpdate = {
       changes: serializeChangeSet(changes),
       clientID: "collaboration-service-test",
+      ...(step === undefined ? {} : { step }),
     };
     return {
       documentId,

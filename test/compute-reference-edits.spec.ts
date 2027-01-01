@@ -190,7 +190,7 @@ describe("previewReferenceRename", function () {
     );
 
     // The pure preview computes per-document edits and hashes ONLY. Which
-    // documents are open buffers vs closed files is the ReferenceProvider's
+    // documents are open buffers vs closed files is the WorkspaceEditProvider's
     // commit-time knowledge (it owns the live-overlay map), and conflicts
     // can only be discovered against commit-time reality.
     assert.deepEqual(edit.openBufferPaths, [], "the pure preview never partitions open buffers");

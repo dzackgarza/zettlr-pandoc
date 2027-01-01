@@ -36,7 +36,7 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import isErrnoException from "@common/util/is-errno-exception";
 import { changesBetween } from "@common/util/text-changes";
-import type { SaveFileResult, UnsavedDocument, WorkspaceEditStep } from "@dts/common/documents";
+import type { SaveFileResult, SharedStep, UnsavedDocument } from "@dts/common/documents";
 import type { FileFormat } from "@dts/common/fsal";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type { WorkspaceTextEdit } from "@dzack/pandoc-editor/references/types";
@@ -57,12 +57,12 @@ export interface WorkspaceEditTransactionInput {
   edits: WorkspaceTextEdit[];
   expectedSourceHashes: Record<string, string>;
   /** The step that the transaction is in the undo history of each open document. */
-  step?: WorkspaceEditStep;
+  step?: SharedStep;
 }
 
 /** One step of the undo histories of these open documents. */
-export interface SharedEditStep {
-  step: WorkspaceEditStep;
+export interface SharedWorkspaceEdit {
+  step: SharedStep;
   documentPaths: string[];
 }
 
@@ -92,7 +92,7 @@ export interface WorkspaceEditAuthority {
   readBufferContent: (filePath: string) => string | undefined;
   applyWorkspaceTextEdits: (
     edits: WorkspaceTextEdit[],
-    shared?: SharedEditStep,
+    shared?: SharedWorkspaceEdit,
   ) => Promise<string[]>;
 }
 
@@ -370,7 +370,7 @@ export async function runWorkspaceEditTransaction(
  * @param   {WorkspaceEditJournal}    journal      The journal
  * @param   {string[]}                installed    Files already installed
  * @param   {Set<string>}             verified     Open buffers that held the target
- * @param   {WorkspaceEditStep}       step         The step of the transaction
+ * @param   {SharedStep}       step         The step of the transaction
  */
 async function rollback(
   authority: WorkspaceEditAuthority,
@@ -378,7 +378,7 @@ async function rollback(
   journal: WorkspaceEditJournal,
   installed: string[],
   verified: Set<string>,
-  step: WorkspaceEditStep | undefined,
+  step: SharedStep | undefined,
 ): Promise<void> {
   const restoreBuffers: WorkspaceTextEdit[] = [];
   for (const entry of journal.openBuffers) {
@@ -405,7 +405,7 @@ async function rollback(
       step === undefined
         ? undefined
         : {
-            step: { id: step.id, change: step.change === "undo" ? "redo" : "undo" },
+            step: { ...step, change: step.change === "undo" ? "redo" : "undo" },
             documentPaths: restored,
           },
     );

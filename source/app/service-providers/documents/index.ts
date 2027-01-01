@@ -27,8 +27,10 @@ import isFile from "@common/util/is-file";
 import serializeChangeSet, {
   deserializeUpdate,
   serializeUpdate,
+  sharedStepOf,
 } from "@common/util/serialize-change-set";
 import { boundedChangesBetween } from "@common/util/text-changes";
+import { recordUndoStep } from "@common/util/undo-steps";
 import type {
   AgentErrorCode,
   AgentEvent,
@@ -65,6 +67,7 @@ import {
   type SaveRefusalReason,
   type SaveRefusedBroadcast,
   type SerializedUpdate,
+  type SharedStep,
 } from "@dts/common/documents";
 import type { FileEncoding, FileFormat, FolderNotListed } from "@dts/common/fsal";
 import type { IpcBroadcastContracts } from "@dts/renderer/ipc-bridge";
@@ -99,7 +102,7 @@ import {
   UnencodableTextError,
 } from "@providers/fsal/util/file-format";
 import ProviderContract, { type IPCMessage } from "@providers/provider-contract";
-import type { SharedEditStep } from "@providers/references/workspace-edit-transaction";
+import type { SharedWorkspaceEdit } from "@providers/workspace-edits/workspace-edit-transaction";
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { app, type BrowserWindow, dialog, type MessageBoxOptions } from "electron";
@@ -414,6 +417,24 @@ interface Document {
    * want autosaving.
    */
   saveTimeout: undefined | NodeJS.Timeout;
+  /**
+   * The loads of the file that the undo histories of the editors have as a
+   * step, by the id of the step: the file that the text before each load was
+   * made from, and the file that was loaded.
+   */
+  fileSteps: Map<string, { before: FileState; after: FileState }>;
+}
+
+/** What the document knows of the file that it was last read from or saved to. */
+interface FileState {
+  text: Text;
+  format: FileFormat;
+  modtime: number;
+}
+
+function fileStateOf(doc: Document): FileState {
+  const text = doc.savedText ?? Text.of(doc.lastSavedContent.split("\n"));
+  return { text, format: doc.format, modtime: doc.modtime };
 }
 
 /**
@@ -2167,6 +2188,7 @@ export default class DocumentManager
       savedText: text,
       savedCounts: this._countsOf(filePath),
       saveTimeout: undefined,
+      fileSteps: new Map(),
     };
 
     this.documents.push(doc);
@@ -2451,12 +2473,17 @@ export default class DocumentManager
     }
 
     const documentId = this.ensureDocumentId(filePath);
-    const reviewed = this._reviewApplication.getReview(documentId) !== undefined;
+    const steps = updates.map(sharedStepOf);
     const commitDocument = (): void => {
       doc.document = candidateText;
       doc.updates = candidateUpdates;
       doc.minimumVersion = candidateMinimumVersion;
       doc.currentVersion = candidateVersion;
+      for (const step of steps) {
+        if (step !== undefined) {
+          this._stepFileState(doc, step);
+        }
+      }
       this._broadcastTextChange(filePath);
     };
 
@@ -2468,8 +2495,9 @@ export default class DocumentManager
       documentId,
       candidateChanges,
       commitDocument,
+      steps,
     );
-    if (reviewed) {
+    if (this._reviewApplication.getReview(documentId) !== undefined) {
       // A reviewed document does not autosave: the save gate owns when its
       // bytes reach disk.
       return true;
@@ -3632,9 +3660,8 @@ export default class DocumentManager
   }
 
   /**
-   * Loads a document from its file: the answer "Load from disk", and each
-   * other command that gives up the text of the editors. The editors load the
-   * document again and forget what the author did in the text that went.
+   * Loads a document from its file: the answer "Load from disk". The text
+   * that goes stays in the undo history of the editors, as after `:e!` in Vim.
    *
    * @param  {string}  filePath  The document
    */
@@ -3651,7 +3678,7 @@ export default class DocumentManager
       );
     });
     if (loaded) {
-      this.broadcastEvent(DP_EVENTS.FILE_LOADED_AGAIN, { filePath });
+      this.broadcastEvent(DP_EVENTS.FILE_REMOTELY_CHANGED, { filePath });
     }
   }
 
@@ -3663,6 +3690,12 @@ export default class DocumentManager
    * Studio Code changes its open model too
    * (src/vs/workbench/services/textfile/common/textFileEditorModel.ts).
    *
+   * The edit is a step of the undo history of each editor, as Visual Studio
+   * Code and Vim have it, also when the document had no unsaved text. An undo
+   * brings back the text, and with it what the document knew of its file: the
+   * other text in the file is again one that the author decides on
+   * (`_stepFileState`).
+   *
    * The caller holds the lock of the document, and has decided under that same
    * lock that the text of the document goes.
    *
@@ -3672,11 +3705,13 @@ export default class DocumentManager
    */
   private async _takeFileText(doc: Document, file: DocumentFile): Promise<boolean> {
     const { documentId, filePath } = doc;
-    // The review and the annotations are stored with the text that goes, and
-    // attached to the text that comes as at a load: the review is frozen until
-    // it is reapplied or discarded.
-    const detached = await this._refuseUnlessDetached(
-      this._reviewApplication.detachCollaboration(documentId),
+    const id = randomUUID();
+    const before = fileStateOf(doc);
+    let changesText = false;
+    const loaded = await this._refuseUnlessDetached(
+      this._reviewApplication.loadFileTextLocked(documentId, file.text, id).then((changes) => {
+        changesText = changes;
+      }),
       documentId,
       filePath,
       async () => {
@@ -3684,24 +3719,68 @@ export default class DocumentManager
       },
       "reload",
     );
-    if (!detached) {
+    if (!loaded) {
       return false;
     }
 
     clearTimeout(doc.saveTimeout);
     doc.saveTimeout = undefined;
-    this._applyWorkingTextToDocument(filePath, file.text);
     this._setFormat(doc, file.format);
     doc.modtime = file.modtime;
     doc.lastSavedContent = file.text;
     doc.savedText = doc.document;
     doc.savedCounts = this._countsOf(filePath);
+    if (changesText) {
+      recordUndoStep(doc.fileSteps, id, { before, after: fileStateOf(doc) });
+    }
     this._announcedRemoteModtime.delete(filePath);
     this._setDiskState(filePath, undefined);
-    this.broadcastCollaborationState(documentId);
-    await this._reattachCollaborationSidecar(doc);
     this._broadcastModifiedStates();
     return true;
+  }
+
+  /**
+   * An editor undid or redid a load of the file.
+   *
+   * The undo brings back a text that was made from an earlier text of the
+   * file, so the loaded text is again one of another program that the author
+   * decides on. A save since the load settled that: the file has what was
+   * saved then. The redo takes the loaded text over once more, unless the
+   * author saved meanwhile or another program changed the file again.
+   */
+  private _stepFileState(doc: Document, step: SharedStep): void {
+    const record = doc.fileSteps.get(step.id);
+    if (record === undefined || step.change === "apply") {
+      return;
+    }
+    const { before, after } = record;
+    const { filePath } = doc;
+    const takeOver = ({ text, format, modtime }: FileState): void => {
+      this._setFormat(doc, format);
+      doc.modtime = modtime;
+      doc.lastSavedContent = text.toString();
+    };
+    if (step.change === "undo") {
+      if (doc.lastSavedContent !== after.text.toString()) {
+        return;
+      }
+      if (!this._diskStates.has(filePath)) {
+        // The file can have another time by now, with the same text
+        after.modtime = doc.modtime;
+        this._announcedRemoteModtime.set(filePath, doc.modtime);
+        this._setDiskState(filePath, "changed");
+      }
+      takeOver(before);
+      doc.savedText = undefined;
+    } else if (
+      this._diskStates.get(filePath) === "changed" &&
+      this._announcedRemoteModtime.get(filePath) === after.modtime
+    ) {
+      takeOver(after);
+      doc.savedText = after.text;
+      this._announcedRemoteModtime.delete(filePath);
+      this._setDiskState(filePath, undefined);
+    }
   }
 
   public sortOpenFiles(windowId: string, leafId: string, newOrder: string[]): void {
@@ -4097,10 +4176,14 @@ export default class DocumentManager
    * it does not recognize. A throw between the version bump and the push
    * would consume a version number with no update for peers to pull — a
    * dirty buffer that can never be saved. Committing after this cannot throw.
+   *
+   * With `step`, the replacement is that step of the undo history of each
+   * editor, also when the text stays as it is.
    */
   public prepareWorkingTextReplacement(
     documentId: string,
     nextText: string,
+    step?: SharedStep,
   ): PreparedDocumentMutation {
     const documentPath = this.getDocumentPath(documentId);
     if (documentPath === undefined) {
@@ -4111,10 +4194,13 @@ export default class DocumentManager
       throw new Error(`Cannot replace text for closed document ${documentId}`);
     }
     const currentText = doc.document.toString();
-    if (currentText === nextText) {
+    if (currentText === nextText && step === undefined) {
       return { documentId, documentPath, change: undefined };
     }
-    const changes = boundedChangesBetween(currentText, nextText);
+    const changes =
+      currentText === nextText
+        ? ChangeSet.empty(doc.document.length)
+        : boundedChangesBetween(currentText, nextText);
     return {
       documentId,
       documentPath,
@@ -4123,8 +4209,9 @@ export default class DocumentManager
         update: {
           changes: serializeChangeSet(changes),
           clientID: "review-diff-store",
+          ...(step === undefined ? {} : { step }),
         },
-        nextText: Text.of(nextText.split("\n")),
+        nextText: changes.apply(doc.document),
         nextVersion: doc.currentVersion + 1,
       },
     };
@@ -5523,6 +5610,11 @@ export default class DocumentManager
     return this._workingTextOf(documentId);
   }
 
+  /** The text of an open document as its edits change it. */
+  public workingDocumentText(documentId: string): Text | undefined {
+    return this.documents.find((doc) => doc.documentId === documentId)?.document;
+  }
+
   /**
    * The status of a document's active review, against its live text. The one
    * place the working text is paired with the review for a status read, so
@@ -5591,7 +5683,7 @@ export default class DocumentManager
    * before this method has updated every named authority buffer.
    *
    * @param   {WorkspaceTextEdit[]}  edits   Open-document workspace edits
-   * @param   {SharedEditStep}       shared  The step that the edits are in the undo history
+   * @param   {SharedWorkspaceEdit}       shared  The step that the edits are in the undo history
    *                                         of each of its documents, also of one without
    *                                         an edit of its own
    *
@@ -5599,7 +5691,7 @@ export default class DocumentManager
    */
   public async applyWorkspaceTextEdits(
     edits: WorkspaceTextEdit[],
-    shared?: SharedEditStep,
+    shared?: SharedWorkspaceEdit,
   ): Promise<string[]> {
     const editsByDocument = new Map<string, WorkspaceTextEdit[]>(
       shared?.documentPaths.map((documentPath) => [documentPath, []]),
@@ -5657,7 +5749,7 @@ export default class DocumentManager
           document.updates.push({
             changes: serializeChangeSet(changes),
             clientID: "reference-rename",
-            ...(shared === undefined ? {} : { workspaceEdit: shared.step }),
+            ...(shared === undefined ? {} : { step: shared.step }),
           });
           while (document.updates.length > MAX_VERSION_HISTORY) {
             document.updates.shift();

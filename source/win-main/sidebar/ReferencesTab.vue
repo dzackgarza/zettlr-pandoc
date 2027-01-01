@@ -135,11 +135,7 @@ const stopCitationProblems = followCitationProblems((problems) => {
 const stopDocumentUpdates = ipcRenderer.on("documents-update", (e, payload) => {
   const { event, context } = payload;
   // The file has another text, and it can name other references
-  if (
-    event === DP_EVENTS.FILE_SAVED ||
-    event === DP_EVENTS.FILE_REMOTELY_CHANGED ||
-    event === DP_EVENTS.FILE_LOADED_AGAIN
-  ) {
+  if (event === DP_EVENTS.FILE_SAVED || event === DP_EVENTS.FILE_REMOTELY_CHANGED) {
     if (context.filePath === activeFile.value?.path) {
       refreshBibliography();
     }

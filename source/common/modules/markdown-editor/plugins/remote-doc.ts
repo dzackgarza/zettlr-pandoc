@@ -27,7 +27,7 @@ import { reportError } from "@common/util/error-reporting";
 import {
   deserializeUpdate,
   serializeUpdate,
-  workspaceEditEffect,
+  sharedStepEffect,
 } from "@common/util/serialize-change-set";
 import showToast from "@common/util/show-toast";
 import type { EditorEdits, SerializedUpdate } from "@dts/common/documents";
@@ -82,8 +82,7 @@ export function windowEdits(filePath?: string): EditorEdits[] {
 
 /**
  * The transactions that take updates of the authority. An update that is a
- * part of an edit of several documents has a transaction of its own, because
- * it is a step of the history.
+ * step of the history (`SharedStep`) has a transaction of its own.
  */
 function received(state: EditorState, updates: readonly Update[]): Transaction[] {
   const groups: Update[][] = [];
@@ -123,7 +122,7 @@ export function documentAuthority(startVersion: number): Extension {
   return [
     collab({
       startVersion,
-      sharedEffects: ({ effects }) => effects.filter((effect) => effect.is(workspaceEditEffect)),
+      sharedEffects: ({ effects }) => effects.filter((effect) => effect.is(sharedStepEffect)),
     }),
     confirmedChangesField,
     placedRecordsField,
@@ -182,7 +181,7 @@ export class DocumentConnection {
     const { state } = this.document;
     if (
       startState.doc !== state.doc ||
-      // An update without a change is a part of an edit of several documents.
+      // An update without a change is a step of the history (`SharedStep`).
       sendableUpdates(state).length > sendableUpdates(startState).length
     ) {
       this.sendChanges();

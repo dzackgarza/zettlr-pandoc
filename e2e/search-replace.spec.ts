@@ -355,6 +355,39 @@ describe("the Search view", function () {
     await search(activePage, TERM, /3 results in 2 files/);
   });
 
+  it("takes the replace back with one undo in the document, in the closed file too (#346)", async function () {
+    const activePage = requireInitialized(page, "The editor page must be initialized");
+    await activePage.locator(REPLACEMENT).fill(REPLACES_WITH);
+    await activePage.locator(`${VIEW} ${ACTION("replace-all")}`).click();
+    await answerPreview(activePage, "apply");
+    await waitUntil(
+      async () => (await readFile(openFile(), "utf-8")).includes(REPLACES_WITH),
+      "the open document to be saved",
+    );
+
+    await activePage.locator(".cm-line").first().click();
+    await activePage.keyboard.press("Control+z");
+    await waitUntil(
+      async () => !/subcategory/.test(await editorText(activePage)),
+      "the undo in the open document",
+    );
+    await waitUntil(
+      async () => !(await readFile(closedFile(), "utf-8")).includes(REPLACES_WITH),
+      "the closed file to come back",
+    );
+
+    // The Undo of the view is for the same step, which nothing has any more.
+    await undoReplace(activePage);
+    assert.match(await editorText(activePage), /subgroupoid/);
+    await search(activePage, TERM, /3 results in 2 files/);
+    await activePage.locator(".cm-line").first().click();
+    await activePage.keyboard.press("Control+s");
+    await waitUntil(
+      async () => (await readFile(openFile(), "utf-8")).includes(TERM),
+      "the open document to be saved",
+    );
+  });
+
   it("replaces one file's matches from its row, and one match from its own", async function () {
     const activePage = requireInitialized(page, "The editor page must be initialized");
     await activePage.locator(REPLACEMENT).fill(REPLACES_WITH);

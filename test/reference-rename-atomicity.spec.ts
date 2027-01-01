@@ -11,7 +11,7 @@
  *                  the reference-workspace fixture. The workspace service
  *                  over the real index previews the rename and keeps its
  *                  edit, and the commands 'commit-reference-rename' and
- *                  'step-reference-rename' apply it, as in the application.
+ *                  'step-workspace-edit' apply it, as in the application.
  *
  *                  The main process checks the hash of each document and
  *                  writes the closed files. The document authority changes
@@ -25,7 +25,7 @@
 // The harness must load before any provider module: LogProvider imports
 // 'electron' at module scope.
 import "./headless-electron-harness.cjs";
-import type { CommitRenameOutcome } from "@dts/common/reference-rename";
+import type { WorkspaceEditOutcome } from "@dts/common/workspace-edit";
 import { hashDocumentSource } from "@dzack/pandoc-editor/references/source-hash";
 import type {
   WorkspaceReferenceEdit,
@@ -37,8 +37,9 @@ import { cp, mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import RenameReference from "source/app/service-providers/commands/rename-reference";
+import WorkspaceEditCommand from "source/app/service-providers/commands/workspace-edit";
 import LogProvider from "source/app/service-providers/log";
-import ReferenceProvider from "source/app/service-providers/references";
+import WorkspaceEditProvider from "source/app/service-providers/workspace-edits";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { userData } from "./headless-electron-harness.cjs";
 import { workspaceServiceDouble } from "./workspace-service-double";
@@ -84,10 +85,11 @@ async function previewedRename({
 }
 
 /** A rename that failed has no step: the history has nothing to take back. */
-async function assertNoStep({ command }: ScratchWorkspace): Promise<void> {
+async function assertNoStep({ stepCommand }: ScratchWorkspace): Promise<void> {
   await assert.rejects(
-    async () => await command.step({ step: { id: "no-rename", change: "undo" } }),
-    /The rename is no longer available\. No file changed\./,
+    async () =>
+      await stepCommand.step({ step: { id: "no-rename", change: "undo", kind: "workspace-edit" } }),
+    /The edit is no longer available\. No file changed\./,
   );
 }
 
@@ -113,9 +115,11 @@ type AuthorityFault = "none" | "throw" | "unacknowledged" | "divergent" | "journ
 interface ScratchWorkspace {
   root: string;
   workspace: BootedWorkspace;
-  provider: ReferenceProvider;
+  provider: WorkspaceEditProvider;
   /** The real 'application'-channel command chain over this provider (B7) */
   command: RenameReference;
+  /** The same for the undo and the redo, which each workspace edit has in common. */
+  stepCommand: WorkspaceEditCommand;
   /** Where this provider journals; the rollback's own application is normal. */
   journalFile: string;
   /** Consumed by the next authority application, then cleared. */
@@ -169,7 +173,7 @@ async function setUpScratchWorkspace(
   const workspace = await bootFsal(root);
   const authorityBuffers = new Map<string, string>();
   const authorityFault: { next: AuthorityFault } = { next: "none" };
-  const provider = new ReferenceProvider(
+  const provider = new WorkspaceEditProvider(
     new LogProvider(),
     workspace.service,
     {
@@ -212,6 +216,7 @@ async function setUpScratchWorkspace(
       },
       // The buffers of this authority have no review and no annotations.
       restoreStoredWorkingText: async () => false,
+      saveFile: async () => ({ ok: true }),
     },
     journalDirectory,
   );
@@ -219,12 +224,23 @@ async function setUpScratchWorkspace(
 
   // The REAL command object CommandProvider dispatches 'application'-channel
   // rename events to, bound to this provider at the exact injection point
-  // (this._app.references) — the renderer-reachable production route.
+  // (this._app.workspaceEdits) — the renderer-reachable production route.
+  // The editors of this workspace hold no unconfirmed edit.
+  const documents = { takeEditorEdits: async () => {} };
   const command = new RenameReference({
-    references: provider,
+    workspaceEdits: provider,
     workspaceService: workspace.service,
-    // The editors of this workspace hold no unconfirmed edit.
-    documents: { takeEditorEdits: async () => {} },
+    documents,
+  });
+  const stepCommand = new WorkspaceEditCommand({
+    workspaceEdits: provider,
+    documents,
+    log: new LogProvider(),
+    commands: {
+      takeProposal: () => {
+        throw new Error("No proposal waits in this workspace");
+      },
+    },
   });
 
   // Halphen_Surfaces.md is OPEN in the document authority (content identical
@@ -237,6 +253,7 @@ async function setUpScratchWorkspace(
     workspace,
     provider,
     command,
+    stepCommand,
     journalFile: path.join(journalDirectory, "workspace-edit-journal.json"),
     authorityFault,
     authorityBuffers,
@@ -328,7 +345,7 @@ describe("Workspace rename commit protocol", function () {
         `a hash mismatch must abort the whole commit, got ${JSON.stringify(outcome)}`,
       );
       assert.deepEqual(
-        outcome.status === "conflict" ? outcome.conflict : undefined,
+        outcome,
         {
           status: "conflict",
           documentPath: scratch.paths.standalone,
@@ -393,7 +410,7 @@ describe("Workspace rename commit protocol", function () {
   describe("applied path, undo and redo", function () {
     let scratch: ScratchWorkspace;
     let previewedEdit: WorkspaceReferenceEdit | undefined;
-    let commitOutcome: CommitRenameOutcome | undefined;
+    let commitOutcome: WorkspaceEditOutcome | undefined;
 
     before(async function () {
       scratch = await setUpScratchWorkspace();
@@ -488,7 +505,9 @@ describe("Workspace rename commit protocol", function () {
       const interfered = renamedTheorems + "\nPost-commit interference.\n";
       writeFileSync(scratch.paths.theorems, interfered, "utf-8");
 
-      const undone = await scratch.command.step({ step: { id, change: "undo" } });
+      const undone = await scratch.stepCommand.step({
+        step: { id, change: "undo", kind: "workspace-edit" },
+      });
       assert.deepEqual(undone.kept, [scratch.paths.theorems]);
       assert.deepEqual(
         [...undone.changed].sort(),
@@ -508,13 +527,18 @@ describe("Workspace rename commit protocol", function () {
       // The other program gives the file its renamed text again: the same
       // undo now reaches it, and changes nothing twice.
       writeFileSync(scratch.paths.theorems, renamedTheorems, "utf-8");
-      const rest = await scratch.command.step({ step: { id, change: "undo" } });
+      const rest = await scratch.stepCommand.step({
+        step: { id, change: "undo", kind: "workspace-edit" },
+      });
       assert.deepEqual(rest, { changed: [scratch.paths.theorems], kept: [] });
       assertWorkspaceBytes(scratch, scratch.originals, "after the whole undo");
-      assert.deepEqual(await scratch.command.step({ step: { id, change: "undo" } }), {
-        changed: [],
-        kept: [],
-      });
+      assert.deepEqual(
+        await scratch.stepCommand.step({ step: { id, change: "undo", kind: "workspace-edit" } }),
+        {
+          changed: [],
+          kept: [],
+        },
+      );
       assert.deepEqual(readdirSync(path.join(scratch.root, "ProjectA")).sort(), [
         "Coble_Lattice_Table.md",
         "Halphen_Surfaces.md",
@@ -529,7 +553,9 @@ describe("Workspace rename commit protocol", function () {
       const original = originalText(scratch.originals, scratch.paths.halphen);
       scratch.authorityBuffers.set(scratch.paths.halphen, `Written since.\n\n${original}`);
 
-      const redone = await scratch.command.step({ step: { id, change: "redo" } });
+      const redone = await scratch.stepCommand.step({
+        step: { id, change: "redo", kind: "workspace-edit" },
+      });
 
       assert.deepEqual(redone.kept, []);
       for (const documentPath of [
@@ -810,7 +836,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
   describe("a journal that the transaction cannot remove (#57)", function () {
     let scratch: ScratchWorkspace;
     let journalDirectory: string;
-    let recovering: ReferenceProvider | undefined;
+    let recovering: WorkspaceEditProvider | undefined;
 
     before(async function () {
       journalDirectory = await mkdtemp(path.join(tmpdir(), "zettlr-reference-journal-dir-"));
@@ -853,13 +879,14 @@ describe("Workspace edit transaction rollback and recovery", function () {
       chmodSync(journalDirectory, 0o755);
       const authored = "Text that the author wrote after the failed rename.\n";
       writeFileSync(scratch.paths.otherPaper, authored, "utf-8");
-      recovering = new ReferenceProvider(
+      recovering = new WorkspaceEditProvider(
         new LogProvider(),
         workspaceServiceDouble(),
         {
           readBufferContent: () => undefined,
           applyWorkspaceTextEdits: async () => [],
           restoreStoredWorkingText: async () => false,
+          saveFile: async () => ({ ok: true }),
         },
         journalDirectory,
       );
@@ -876,7 +903,7 @@ describe("Workspace edit transaction rollback and recovery", function () {
 
   describe("a journal found at startup restores the pre-transaction state", function () {
     let root: string;
-    let provider: ReferenceProvider;
+    let provider: WorkspaceEditProvider;
 
     after(async function () {
       await provider.shutdown();
@@ -915,13 +942,14 @@ describe("Workspace edit transaction rollback and recovery", function () {
         "utf-8",
       );
 
-      provider = new ReferenceProvider(
+      provider = new WorkspaceEditProvider(
         new LogProvider(),
         workspaceServiceDouble(),
         {
           readBufferContent: () => undefined,
           applyWorkspaceTextEdits: async () => [],
           restoreStoredWorkingText: async () => false,
+          saveFile: async () => ({ ok: true }),
         },
         userData,
       );
