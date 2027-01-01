@@ -178,14 +178,15 @@ function regionAt(regions: readonly SourceRange[], position: number): number {
 export function withoutRegions<T extends RangeValue>(
   ranges: RangeSet<T>,
   regions: readonly SourceRange[],
-  onRemoved?: (range: Range<T>, region: SourceRange) => void,
+  onRemoved?: (from: number, to: number, value: T, region: SourceRange) => void,
 ): RangeSet<T> {
   return ranges.update({
     filterRanges: regions,
     filter: (from, to, value) => {
       for (let i = regionAt(regions, from); i < regions.length && regions[i].from <= to; i++) {
         if (inRegion(from, to, regions[i])) {
-          onRemoved?.(value.range(from, to), regions[i]);
+          // A change can leave a mark with no text, which `value.range` refuses.
+          onRemoved?.(from, to, value, regions[i]);
           return false;
         }
       }
@@ -262,7 +263,7 @@ export function incrementalNodeDecorations(
       const add: Array<Range<Decoration>> = [];
       const addShown: Array<Range<ShownValues>> = [];
       const replaced = new Map<string, Decoration>();
-      decorations = withoutRegions(decorations, regions, ({ from, to, value: decoration }) =>
+      decorations = withoutRegions(decorations, regions, (from, to, decoration) =>
         replaced.set(`${from}-${to}`, decoration),
       );
       shownValues = withoutRegions(shownValues, regions);

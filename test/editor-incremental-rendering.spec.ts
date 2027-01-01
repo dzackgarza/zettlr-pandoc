@@ -1,6 +1,12 @@
 import "./provision-renderer-window-seams";
+import { deleteLine, undo } from "@codemirror/commands";
 import { ensureSyntaxTree, forceParsing, syntaxTree } from "@codemirror/language";
-import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
+import {
+  EditorSelection,
+  EditorState,
+  type Extension,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { type Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
@@ -17,6 +23,7 @@ import {
   configField,
   getDefaultConfig,
 } from "source/common/modules/markdown-editor/util/configuration";
+import { undoHistory } from "source/common/modules/markdown-editor/util/undo-history";
 import { initializeMathJax } from "source/common/util/mathtex-to-html";
 import { AnsweredReferences } from "./document-references-seam";
 import { withParserTimePassed } from "./parser-clock";
@@ -236,7 +243,11 @@ describe("The production renderers", function () {
     return view;
   }
 
-  function createEditor(doc: string, selection: EditorSelection): EditorView {
+  function createEditor(
+    doc: string,
+    selection: EditorSelection,
+    extensions: Extension = [],
+  ): EditorView {
     const config = getDefaultConfig();
     const view = new EditorView({
       state: EditorState.create({
@@ -248,6 +259,7 @@ describe("The production renderers", function () {
           configField.init(() => config),
           documentReferencesField,
           renderers(config),
+          extensions,
         ],
       }),
       parent: document.body,
@@ -519,6 +531,28 @@ describe("The production renderers", function () {
 
   it("draw an edited document as a new editor draws it when the parser is behind after each edit", function () {
     assertEditedEditorDrawsAsNewEditor(true);
+  });
+
+  it("let an undo and a deleted line take away a drawn formula with the text that touches it", function () {
+    const before = "A paragraph.";
+    const view = createEditor(before, EditorSelection.single(before.length), undoHistory());
+    for (const letter of "\n\nHence $x^2$.") {
+      view.dispatch(
+        view.state.update(view.state.replaceSelection(letter), { userEvent: "input.type" }),
+      );
+    }
+    parsedView(view);
+    assert.notEqual(view.dom.querySelector(".preview-math"), null, "the formula must be drawn");
+    const typed = view.state.sliceDoc();
+
+    while (undo(view)) {
+      // Each undo takes back a part of the typed text.
+    }
+    assert.equal(view.state.sliceDoc(), before);
+
+    const line = createEditor(typed, EditorSelection.single(typed.length));
+    assert.equal(deleteLine(line), true);
+    assert.equal(line.state.sliceDoc(), `${before}\n`);
   });
 
   it("replace only the decorations that show a changed value from outside the document", function () {

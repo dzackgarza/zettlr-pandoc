@@ -90,7 +90,7 @@ function update(value: DocumentCommands, transaction: Transaction): DocumentComm
   const { regions, known } = changedRegions(value, transaction);
   const mapped = transaction.docChanged ? value.ranges.map(transaction.changes) : value.ranges;
   const removedFrom = new Map<SourceRange, Definitions[]>();
-  const kept = withoutRegions(mapped, regions, ({ value: definitions }, region) => {
+  const kept = withoutRegions(mapped, regions, (_from, _to, definitions, region) => {
     const removed = removedFrom.get(region) ?? [];
     removed.push(definitions);
     removedFrom.set(region, removed);
