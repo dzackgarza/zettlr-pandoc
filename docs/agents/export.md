@@ -63,17 +63,33 @@
     has set the formulas. The page lives in a temporary folder until the
     window closes. A link in the page opens outside
     (`attach-app-navigation-handlers.ts`).
-  - Copy as HTML (`markdown-editor/util/copied-html.ts`) sends the whole text
-    with a mark at each end of the selection, as a fragment without the
-    template and with MathML (`ExporterOptions.fragment`), and cuts the
-    marked part out of the result. So a phrase has the number of its
-    reference. The copy brings the notes that it refers to, and a link to a
+  - Copy as HTML (`markdown-editor/commands/copy-as-html.ts`) gives Pandoc
+    the blocks of the selection with a mark at each end of it, as a fragment
+    without the template and with MathML (`ExporterOptions.fragment`), and cuts
+    the marked part out of the result. The workspace service knows the document
+    already, so it adds what the blocks take from the rest
+    (`language-server/document-excerpt.ts`): the definitions of their links,
+    notes, examples and macros, the citations before them, which a style
+    counts, and the numbers of the labels and the counters
+    (`ReferenceTable.numberingContext`, the metadata field
+    `numbering-context` of `cross-references.lua`). Pandoc reads only the cited
+    entries of the library and the used macros
+    (`source/workspace-service/fragment-sources/`, as the main process reads no
+    document or library). So the time of a copy follows the
+    selection and not the document, and the result is the part that an export
+    of the whole document has. A part of a table takes the whole table.
+  - The clipboard has the source of the selection at once and the HTML when
+    Pandoc has written it, if the clipboard still holds that source: a later
+    copy stays (`add-html-of-copied-text`).
+  - The copy brings the notes that it refers to, and a link to a
     place that it does not have is the text of the link. A relative address
     gets the folder of the document, as in the copy of a browser. An element
     without an inside in HTML (a formula, an image, a citation) is copied
     whole.
   - Proof: `test/copied-html.spec.ts` (marks at every place of a document
-    with each kind of element change nothing), `e2e/document-html.spec.ts`,
+    with each kind of element change nothing, and each block alone is what the
+    whole document has), `test/fragment-sources.spec.ts`,
+    `test/reference-numbering.spec.ts`, `e2e/document-html.spec.ts`,
     `e2e/print-images.spec.ts`.
 - The Chromium "Simple PDF" export was removed; every export now goes through pandoc.
 - **Proof through the window.** `e2e/pdf-export.spec.ts` exports with the real
@@ -91,7 +107,11 @@
   so the export completes and opens the file. `runRecipeExport` reads the
   errors of TeX from the output of such a run (`texErrorsOfRecipeRun`,
   `exporter/tex-errors.ts`) into `ExporterOutput.texErrors`, each error one
-  time. With such errors the export of a document and of a Project shows one
+  time. The error that stopped TeX comes first;
+  "Emergency stop" says only that TeX ended, so the error before it
+  takes its line. Pandoc writes formulas and TeX as they stand, so an error
+  has its line in the document when what TeX read of its line stands in the
+  sources one time; otherwise the message gives the line of the TeX file. With such errors the export of a document and of a Project shows one
   message ("The PDF has TeX errors", `exporter/pdf-faults.ts`) with the
   path of the PDF and each error, and
   shows no message of a clean export; a Project names such a profile in the
@@ -118,7 +138,8 @@
   One that the lint did not know gives one message with the path of the PDF.
 - **An export says one thing: the file and its path, or no file.** A recipe
   that fails wrote no file; the message then has the errors of TeX first and
-  the rest of the output after them. Proof of these three:
+  the rest of the output after them. It stays until the author closes it
+  ([§33](messages.md)). Proof of these three:
   `test/export-document.spec.ts`, `test/project-export.spec.ts`; of the
   recipe `tests/test-compile-pandoc.sh` of `pandoc-config`.
 - **Each export has its own folder for the files that it writes on the way.**

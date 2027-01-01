@@ -36,7 +36,7 @@ import type { IndexedMarkdownFile } from "./indexed-file";
  * The version of what the parser extracts. A change to what it extracts must
  * move it, so that cached descriptors of another version are parsed again.
  */
-const PARSER_VERSION = 12;
+const PARSER_VERSION = 13;
 
 /**
  * A parser of Markdown files with the settings that decide what it extracts.

@@ -219,6 +219,7 @@ function tagsOf(markdown: string): string[] {
       misnamed: [],
       unknownPrefixes: [],
       numbered: [],
+      numberedAt: [],
     },
   };
   getMarkdownFileParser("(\\d{14})", "link|title").parse(descriptor, markdown);

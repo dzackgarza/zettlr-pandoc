@@ -23,6 +23,7 @@ import {
   type SourceDiagnosticParams,
   type SourceDiagnosticReport,
 } from "@common/language-server/diagnostics";
+import { DocumentExcerptRequest } from "@common/language-server/document-excerpt";
 import {
   DefinedLabelsRequest,
   DocumentReferencesRequest,
@@ -33,7 +34,7 @@ import {
 } from "@common/language-server/document-references";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import { headingSymbols } from "@common/language-server/heading-symbols";
-import { rangeAt } from "@common/language-server/positions";
+import { offsetAt, rangeAt } from "@common/language-server/positions";
 import { TextStatisticsRequest } from "@common/language-server/text-statistics";
 import { countAll } from "@common/util/counter";
 import { responseErrorOf } from "@common/workspace-connection/port-connection";
@@ -61,6 +62,7 @@ import type { DocumentBibliographies } from "../citations/document-bibliographie
 import type { Dictionaries } from "../dictionary";
 import { digest } from "../digest";
 import type { DocumentLint } from "../document-lint";
+import { isLatexFile } from "../document-lint/latex-lint";
 import type { FlowmarkServer } from "../flowmark";
 import type { LanguageTool } from "../language-tool";
 import type { WorkspaceLinks } from "../links";
@@ -75,6 +77,7 @@ import type { WorkspaceIndex } from "../workspace-index";
 import { answerAsRead, type GrowingAnswer } from "../workspace-index/growing-answer";
 import { cancellable } from "./cancellable";
 import { citationCompletion, withWorks } from "./citation-completion";
+import { documentExcerpt } from "./document-excerpt";
 import { DocumentLinks } from "./document-links";
 import { DocumentReferencesAnswers } from "./document-references";
 import type { ClientDocuments, DocumentTexts } from "./document-texts";
@@ -120,6 +123,7 @@ export interface LanguageServerSources {
     | "sites"
     | "snapshots"
     | "insertionAffordance"
+    | "numberingContext"
   >;
   rename: Pick<ReferenceRename, "preview">;
   citations: Pick<CitationReadings, "known" | "read">;
@@ -266,7 +270,11 @@ export class LanguageServer {
     });
     connection.languages.diagnostics.on(
       async (params: SourceDiagnosticParams, token): Promise<SourceDiagnosticReport> => {
-        const document = await markdown(params.textDocument);
+        const filePath = pathOfFileUri(params.textDocument.uri);
+        const document =
+          isLatexFile(filePath) && params.identifier === DiagnosticSource.flowmark
+            ? await documents.get(filePath)
+            : await markdown(params.textDocument);
         const found =
           document === null
             ? { items: [] }
@@ -312,6 +320,14 @@ export class LanguageServer {
       return hasMarkdownExt(filePath)
         ? await documentReferences.of(filePath)
         : { definitions: [], numbers: [], terms: [], misnamed: [], citations: [] };
+    });
+    connection.onRequest(DocumentExcerptRequest, async ({ textDocument, ranges }) => {
+      const document = await documents.get(pathOfFileUri(textDocument.uri));
+      const parts = ranges.map(({ start, end }) => ({
+        from: offsetAt(document.text, start),
+        to: offsetAt(document.text, end),
+      }));
+      return documentExcerpt(document, parts, this.linkFormat, references);
     });
     connection.onRequest(ReferenceDefinitionRequest, ({ textDocument, label }) => {
       const definition = references.definitionOf(label);

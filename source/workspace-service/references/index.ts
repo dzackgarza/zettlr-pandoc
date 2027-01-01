@@ -18,6 +18,7 @@
 
 import type { ShownReferences } from "@common/language-server/document-references";
 import { LATEX_EXT } from "@common/util/file-extention-checks";
+import type { NumberingContext } from "@dzack/pandoc-editor/references/reference-numbering";
 import { texReferenceSnapshot } from "@dzack/pandoc-editor/references/tex-references";
 import type {
   DocumentReferenceSnapshot,
@@ -39,8 +40,11 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
   private digestOfAll: string | undefined;
   private readonly definitionsListeners: DefinitionsListener[] = [];
   private readonly listeners: Array<() => void> = [];
+  private readonly latexListeners: Array<() => void> = [];
   /** The open LaTeX files whose text changed since it was read here. */
   private readonly unread = new Set<string>();
+  /** Whether a LaTeX document changed since its listeners heard of it. */
+  private latexChanged = false;
 
   constructor(
     private readonly files: Pick<
@@ -91,6 +95,11 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     this.listeners.push(listener);
   }
 
+  /** Listens for a change of the LaTeX documents: of their files, or of the labels in them. */
+  onLatexChanged(listener: () => void): void {
+    this.latexListeners.push(listener);
+  }
+
   /** What the present text at this path defines and refers to. */
   private read(filePath: string): DocumentReferenceSnapshot | undefined {
     const open = this.texts.openText(filePath);
@@ -108,12 +117,12 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
   }
 
   /**
-   * Reads the open LaTeX files that changed. Nothing in the window of a LaTeX
-   * file shows its references, so a change of its text is read when an answer
-   * needs it (the uses of a label, or the counts that a document shows), and
-   * not for each key.
+   * Reads the open LaTeX files that changed. A change of their text is read
+   * when an answer needs it (the uses of a label, the counts that a document
+   * shows, or the lint that an editor asks for after a pause), and not for
+   * each key.
    */
-  private readOpenLatex(): void {
+  readOpenLatex(): void {
     const paths = [...this.unread];
     this.unread.clear();
     this.follow(paths);
@@ -127,6 +136,13 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
   override occurrencesOf(label: string): ReferenceOccurrence[] {
     this.readOpenLatex();
     return super.occurrencesOf(label);
+  }
+
+  override numberingContext(
+    ...args: Parameters<ReferenceTable["numberingContext"]>
+  ): NumberingContext {
+    this.readOpenLatex();
+    return super.numberingContext(...args);
   }
 
   override shownBy(snapshot: DocumentReferenceSnapshot): ShownReferences {
@@ -149,6 +165,12 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     }
     if (changed) {
       this.reportChange();
+    }
+    if (this.latexChanged) {
+      this.latexChanged = false;
+      for (const listener of this.latexListeners) {
+        listener();
+      }
     }
   }
 
@@ -175,6 +197,7 @@ export class WorkspaceReferences extends ReferenceTable implements WorkspaceDefi
     ];
     const before = labels.map((label) => this.definitionsDigest(label));
     const changed = this.setDocument(filePath, snapshot);
+    this.latexChanged ||= changed.latex;
     if (changed.definitions) {
       for (const label of labels) {
         this.digests.delete(label);

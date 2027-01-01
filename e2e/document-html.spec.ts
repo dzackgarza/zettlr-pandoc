@@ -153,6 +153,27 @@ describe("the HTML of a document", function () {
     assert.ok(!html.includes("<p>See"), "the text before the selection is not in the copy");
   });
 
+  it("comes after the text, and leaves what the author copied meanwhile", async function () {
+    const editor = requireInitialized(page, "editor page");
+    const clipboardText = async (): Promise<string> =>
+      await editor.evaluate(async () => await navigator.clipboard.readText());
+    await editor.locator(".cm-line", { hasText: "Each orbit" }).first().click();
+    await editor.keyboard.press("Home");
+    await editor.keyboard.press("Shift+End");
+    await editor.keyboard.press("Control+Alt+c");
+    await editor.waitForFunction(
+      async () => (await navigator.clipboard.readText()) === "Each orbit is closed.",
+    );
+    await editor.keyboard.press("Home");
+    await editor.keyboard.press("Control+Shift+ArrowRight");
+    await editor.keyboard.press("Control+c");
+    const later = await clipboardText();
+    assert.equal(later.trim(), "Each");
+    // Pandoc has written the HTML of the first copy long before this is over.
+    await delay(5000);
+    assert.equal(await clipboardText(), later);
+  });
+
   it("is printed with its references, the head of its theorem and its page link", async function () {
     const editor = requireInitialized(page, "editor page");
     await editor.evaluate(async (filePath) => {

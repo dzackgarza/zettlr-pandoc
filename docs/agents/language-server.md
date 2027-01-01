@@ -99,10 +99,18 @@
   `ref` in its name, with several keys. A `\label` that only TeX gives is no
   definition, since `@key` cannot find it (`texLabels`): TeX that refers to it
   is right, and a rename to its key is a collision. A LaTeX file whose own
-  document (the files joined by `\input`) has a `\label` with the key refers
-  to that label. So it is not a use of the Markdown one, and the rename names
-  it as kept. An open LaTeX file is read when a request needs it, not for each
-  typed letter.
+  document has a `\label` with the key refers to that label. So it is not a use
+  of the Markdown one, and the rename names it as kept. An open LaTeX file is
+  read when a request needs it, not for each typed letter.
+- **A copied part of a document is `zettlr/documentExcerpt`**: the blocks of
+  the parts with what they take from the rest of the document, as Pandoc needs
+  them ([Copy as HTML](export.md)).
+- **A LaTeX document is a main file with everything it includes**, as in LaTeX
+  Workshop (`references/latex-documents.ts`). The main file has
+  `\documentclass`; a file names its own with `% !TeX root =` or with the
+  option of `subfiles`. Every other file belongs to each main file that
+  includes it. The inclusions have a direction: two papers that include one
+  section do not see the labels of each other.
 - **The references of a text are `zettlr/documentReferences`**: its
   definitions with their counts, the numbers and the terms of the labels that
   it cites, the cited labels whose block has a wrong prefix (`misnamed`: the
@@ -178,6 +186,15 @@
   - *Flowmark.* `DocumentLint` answers from its kept result or from a run of
     `flowmark-server` (`language-server/lint-diagnostics.ts`). A failed lint
     is one finding on the document with its cause.
+  - *Flowmark, in a LaTeX file.* `LatexLint` (`document-lint/latex-lint.ts`)
+    lints the LaTeX files that an editor has open, and only their references:
+    Flowmark gets the references of the file and the labels of its document.
+    `LatexLabels` gives no labels while a file of the document is not read,
+    and when the labels cannot be known: a file with no main file, an
+    inclusion whose name is a macro, or an external document that is not
+    there. Then no reference is called missing. The labels are an input of the
+    result (`latex`), so a change of another file lints an open one again.
+    The Problems view has these findings for as long as the file is open.
   - *LanguageTool.* The server checks the text with a server of LanguageTool
     ([Debugging entry points](debugging-entry-points.md)). The request has one more field, the
     `language` that the author chose for the document in the status bar;

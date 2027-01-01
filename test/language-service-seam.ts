@@ -103,6 +103,7 @@ export function indexedFile(filePath: string): IndexedMarkdownFile {
       misnamed: [],
       unknownPrefixes: [],
       numbered: [],
+      numberedAt: [],
     },
   };
 }
@@ -163,6 +164,10 @@ export class IndexedFiles {
   }
 
   async whenIndexed(): Promise<void> {}
+
+  async findDescriptor(filePath: string): Promise<IndexedDescriptor | null> {
+    return this.files.get(filePath) ?? null;
+  }
 
   /** Ends when the files that are still to be read are read. */
   private reading: PromiseWithResolvers<void> | undefined;

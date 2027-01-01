@@ -1,4 +1,5 @@
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { NumberingContext } from "@dzack/pandoc-editor/references/reference-numbering";
 import { strict as assert } from "assert";
 import { execFile } from "child_process";
 import { readFile } from "fs/promises";
@@ -38,6 +39,26 @@ function tableOf(
 const theorem = (label: string): string => `::: {.theorem #${label}}\nIt holds.\n:::\n\n`;
 const figure = (label: string): string => `![A caption](picture.png){#${label}}\n\n`;
 
+/** The plain text that Pandoc writes with the filter of the numbers. */
+async function plainText(
+  text: string,
+  template: string,
+  numbering?: NumberingContext,
+): Promise<string> {
+  const pandoc = promisify(execFile)("pandoc", [
+    "--from=markdown",
+    "--to=plain",
+    "--wrap=none",
+    `--metadata=numbering-template:${template}`,
+    ...(numbering === undefined
+      ? []
+      : [`--metadata=numbering-context:${JSON.stringify(numbering)}`]),
+    `--lua-filter=${path.join(PANDOC_CONFIG, "filters", "cross-references.lua")}`,
+  ]);
+  pandoc.child.stdin?.end(text);
+  return (await pandoc).stdout.trim();
+}
+
 describe("The number that the editor shows for a cross reference", function () {
   // pandoc-config checks the filter against the PDF of each template with the
   // same document, so the editor, the PDF and the other exports agree.
@@ -75,6 +96,65 @@ describe("The number that the editor shows for a cross reference", function () {
       );
     });
   }
+
+  // "Copy as HTML" gives Pandoc the copied part only.
+  for (const template of ["research_draft.tex", "uga-dissertation.tex"]) {
+    it(`gives a part of a document the numbers of the whole, with the template ${template}`, async function () {
+      this.timeout(60_000);
+      const text = await readFile(FIXTURE, "utf-8");
+      const snapshot = extractReferences(FIXTURE, text);
+      const table = tableOf({ [FIXTURE]: text });
+      table.setTexTemplate(`/templates/${template}`);
+      const labels = snapshot.occurrences.map(({ key }) => key);
+      const whole = await plainText(text, template);
+
+      const firstHeading = text.indexOf("\n# ") + 1;
+      const references = text.slice(0, firstHeading);
+      assert.equal(
+        whole.startsWith(
+          await plainText(references, template, table.numberingContext(snapshot, 0, labels)),
+        ),
+        true,
+      );
+      const headings = [...text.slice(firstHeading).matchAll(/^#+ .*/gmu)];
+      for (const { index, 0: heading } of headings) {
+        const from = firstHeading + index;
+        const part = await plainText(
+          text.slice(from),
+          template,
+          table.numberingContext(snapshot, from, []),
+        );
+        assert.equal(whole.endsWith(part), true, `the part from "${heading}" on`);
+      }
+    });
+  }
+
+  it("goes on in a part with the count of the files before it in the Project", async function () {
+    const later = `# Later\n\n${theorem("thm:b")}See @thm:a and @thm:elsewhere.\n`;
+    const table = tableOf(
+      {
+        "/book/a.md": `# First\n\n${theorem("thm:a")}`,
+        "/book/b.md": later,
+        "/other.md": `# Own\n\n${theorem("thm:x")}${theorem("thm:elsewhere")}`,
+      },
+      { "/book": ["a.md", "b.md"] },
+    );
+    const snapshot = table.snapshots.get("/book/b.md");
+    assert.ok(snapshot !== undefined);
+    const { sections, counts, targets } = table.numberingContext(snapshot, later.indexOf("See"), [
+      "thm:a",
+      "thm:elsewhere",
+      "thm:nowhere",
+    ]);
+    assert.deepEqual([sections[0], counts], [2, { theorem: 1 }]);
+    assert.deepEqual(
+      Object.entries(targets).map(([label, { number }]) => [label, number]),
+      [
+        ["thm:a", "1.1"],
+        ["thm:elsewhere", "1.2"],
+      ],
+    );
+  });
 
   it("goes on from one file of a Project to the next, in the order of the Project", function () {
     const table = tableOf(

@@ -268,6 +268,11 @@ export function extractReferencesFromAST(
   const misnamed: MisnamedLabel[] = [];
   const unknownPrefixes = new Set<string>();
   const numbered: NumberedElement[] = [];
+  const numberedAt: number[] = [];
+  const count = (node: ASTNode, ...elements: NumberedElement[]): void => {
+    numbered.push(...elements);
+    numberedAt.push(...elements.map(() => node.from));
+  };
   /** The texts of the items of tight lists, which are no paragraphs to Pandoc. */
   const plainTexts = new Set<ASTNode>();
   const texCommands = new TexCommands();
@@ -365,7 +370,7 @@ export function extractReferencesFromAST(
   const visitTex = (node: ASTNode, source: string, counts: boolean): void => {
     const rows = numberedTex(source);
     if (counts) {
-      numbered.push(...rows.map(({ kind, label }) => ({ kind, ...labelled(label, "eq") })));
+      count(node, ...rows.map(({ kind, label }) => ({ kind, ...labelled(label, "eq") })));
     }
     const ofRows = new Set(rows.map(({ label }) => label));
     for (const { key, range } of readTex(node)) {
@@ -387,7 +392,7 @@ export function extractReferencesFromAST(
     if (located !== undefined) {
       pushDefinition(located, "crossref-attr", undefined, linesFrom(node, located.range.to));
       if (counts) {
-        numbered.push({ kind: "eq", label: located.key });
+        count(node, { kind: "eq", label: located.key });
       }
       texLabels.push(...readTex(node));
       return;
@@ -422,10 +427,12 @@ export function extractReferencesFromAST(
         node.attributeRange === undefined
           ? undefined
           : locateAttribute(markdown, node.attributeRange);
-      numbered.push({ kind: "tbl", ...labelled(located?.key, "tbl") });
+      count(node, { kind: "tbl", ...labelled(located?.key, "tbl") });
       return;
     }
-    const [image, ...others] = childNodes(node);
+    const [image, ...others] = childNodes(node).filter(
+      (child) => child.type !== "Text" || child.value.trim() !== "",
+    );
     if (
       plainTexts.has(node) ||
       image?.type !== "Image" ||
@@ -440,7 +447,7 @@ export function extractReferencesFromAST(
       markdown.slice(node.from, image.from).trim() === "" &&
       markdown.slice(end, node.to).trim() === ""
     ) {
-      numbered.push({ kind: "fig", ...labelled(attributesAfter(image)?.key, "fig") });
+      count(node, { kind: "fig", ...labelled(attributesAfter(image)?.key, "fig") });
     }
   };
 
@@ -453,7 +460,7 @@ export function extractReferencesFromAST(
     const family = located === undefined ? undefined : referenceFamilyOf(located.key);
     const [divClass] = classesOf(node);
     if (divClass !== undefined && numbersTheorem(divClass)) {
-      numbered.push({ kind: "theorem", divClass, ...labelled(located?.key) });
+      count(node, { kind: "theorem", divClass, ...labelled(located?.key) });
       return true;
     }
     if (located === undefined || family === undefined) {
@@ -461,7 +468,8 @@ export function extractReferencesFromAST(
     }
     if (FLOAT_KINDS.has(family)) {
       const kind = family as FloatKind;
-      numbered.push(
+      count(
+        node,
         kind === "fig"
           ? {
               kind,
@@ -481,7 +489,7 @@ export function extractReferencesFromAST(
       theorem !== undefined &&
       referenceKeyParts(located.key)?.separator === "-"
     ) {
-      numbered.push({ kind: "theorem", divClass: theorem.divClass, label: located.key });
+      count(node, { kind: "theorem", divClass: theorem.divClass, label: located.key });
     }
     return true;
   };
@@ -491,7 +499,7 @@ export function extractReferencesFromAST(
       node.attributeRange === undefined
         ? undefined
         : locateAttribute(markdown, node.attributeRange)?.key;
-    numbered.push({
+    count(node, {
       kind: "heading",
       level: node.level,
       ...(counts && !classesOf(node).includes("unnumbered") ? {} : { unnumbered: true }),
@@ -630,7 +638,7 @@ export function extractReferencesFromAST(
         markdown.slice(lineStart(markdown, node.from), node.to),
       );
       if (counts && referenceFamilyOf(located.key) === "lst") {
-        numbered.push({ kind: "lst", label: located.key });
+        count(node, { kind: "lst", label: located.key });
       }
     }
   };
@@ -713,7 +721,7 @@ export function extractReferencesFromAST(
             ? undefined
             : locateAttribute(markdown, node.attributeRange);
         if (counts && located !== undefined && referenceFamilyOf(located.key) === "eq") {
-          numbered.push({ kind: "eq", label: located.key });
+          count(node, { kind: "eq", label: located.key });
           countsInside = false;
         }
         visitAttributedBlock(node, previousSibling);
@@ -811,5 +819,6 @@ export function extractReferencesFromAST(
     misnamed,
     unknownPrefixes: [...unknownPrefixes],
     numbered,
+    numberedAt,
   };
 }

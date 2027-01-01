@@ -16,7 +16,6 @@
  */
 
 import path from "path-browserify";
-import type { WikilinkFormat } from "../markdown-utils/index";
 import { hasMarkdownExt } from "./file-extension";
 import { splitWikilinkTarget } from "./wikilink-target";
 
@@ -268,14 +267,4 @@ export class WikilinkIndex {
     }
     return segments.join("/");
   }
-}
-
-/**
- * How a workspace reads its wikilinks: the link format of the settings
- * (`zkn.linkFormat`), which decides the target of `[[a|b]]`, and the index
- * that resolves a target.
- */
-export interface WikilinkReading {
-  index: WikilinkIndex;
-  linkFormat: WikilinkFormat;
 }

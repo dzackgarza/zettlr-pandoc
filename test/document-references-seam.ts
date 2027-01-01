@@ -78,6 +78,7 @@ export class AnsweredReferences {
     const unanswered = async (): Promise<undefined> => undefined;
     return languageDocument.of(() => ({
       diagnostics: unanswered,
+      excerpt: unanswered,
       headings: unanswered,
       languageTool: unanswered,
       statistics: unanswered,

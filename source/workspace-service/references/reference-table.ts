@@ -36,17 +36,21 @@ import {
 import {
   type DocumentNumbers,
   NumberCounters,
+  type NumberedTarget,
+  type NumberingContext,
   type PrintedReference,
+  printedReference,
 } from "@dzack/pandoc-editor/references/reference-numbering";
 import type {
   DocumentReferenceSnapshot,
+  LatexFile,
   MisnamedLabel,
   ProjectReferenceStatus,
   ProjectRootSpec,
   ReferenceDefinition,
   ReferenceOccurrence,
 } from "@dzack/pandoc-editor/references/types";
-import { pathDirname, resolvePath } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
+import { LatexDocuments } from "./latex-documents";
 
 function sameDefinitions(
   a: readonly ReferenceDefinition[],
@@ -73,11 +77,22 @@ function sameTexLabels(
   b: DocumentReferenceSnapshot | undefined,
 ): boolean {
   const named = (snapshot: DocumentReferenceSnapshot | undefined): string =>
-    JSON.stringify([
-      snapshot?.texLabels.map(({ key }) => key) ?? [],
-      snapshot?.texInputs?.toSorted() ?? [],
-    ]);
+    JSON.stringify(snapshot?.texLabels.map(({ key }) => key) ?? []);
   return named(a) === named(b);
+}
+
+/** Whether a file leads to the same other files of its LaTeX document. */
+function sameLinks(a: LatexFile | undefined, b: LatexFile | undefined): boolean {
+  const named = (latex: LatexFile | undefined): string =>
+    JSON.stringify([latex?.inputs, latex?.main]);
+  return named(a) === named(b);
+}
+
+/** Whether a reference in the LaTeX document of a file finds the same labels in it. */
+function sameLatex(a: LatexFile | undefined, b: LatexFile | undefined): boolean {
+  const found = (latex: LatexFile | undefined): string =>
+    JSON.stringify([latex?.labels, latex?.isMain, latex?.externals]);
+  return sameLinks(a, b) && found(a) === found(b);
 }
 
 /** Puts a document in the lists of the labels that it names now, and out of those from before. */
@@ -130,8 +145,8 @@ export class ReferenceTable {
   readonly snapshots = new Map<string, DocumentReferenceSnapshot>();
   /** The count of the references of each document to each label. */
   private readonly citing = new Map<string, Map<string, number>>();
-  /** The LaTeX files that each LaTeX file is one document with, until an inclusion changes. */
-  private latexDocuments: Map<string, ReadonlySet<string>> | undefined;
+  /** The LaTeX documents, until an inclusion changes. */
+  private latex: LatexDocuments | undefined;
   private readonly roots = new Map<string, ProjectRootSpec>();
   /** The LaTeX template of the settings, which prints a document without one of its own. */
   private texTemplate = "";
@@ -152,7 +167,7 @@ export class ReferenceTable {
   setDocument(
     documentPath: string,
     snapshot: DocumentReferenceSnapshot | undefined,
-  ): { definitions: boolean; citations: boolean; numbers: boolean } {
+  ): { definitions: boolean; citations: boolean; numbers: boolean; latex: boolean } {
     const previous = this.snapshots.get(documentPath);
     this.definitionSearch = undefined;
     if (snapshot === undefined) {
@@ -161,14 +176,16 @@ export class ReferenceTable {
       this.snapshots.set(documentPath, snapshot);
     }
 
+    if (!sameLinks(previous?.latex, snapshot?.latex)) {
+      this.latex = undefined;
+    }
+    const latex = !sameLatex(previous?.latex, snapshot?.latex);
+
     const definitions =
       !sameDefinitions(previous?.definitions ?? [], snapshot?.definitions ?? []) ||
       !sameMisnamed(previous?.misnamed ?? [], snapshot?.misnamed ?? []) ||
       !sameTexLabels(previous, snapshot);
     if (definitions) {
-      if (previous?.texInputs !== undefined || snapshot?.texInputs !== undefined) {
-        this.latexDocuments = undefined;
-      }
       moveSite(this.texLabels, documentPath, previous?.texLabels ?? [], snapshot?.texLabels ?? []);
       moveSite(this.sites, documentPath, previous?.definitions ?? [], snapshot?.definitions ?? []);
       moveSite(this.misnamed, documentPath, previous?.misnamed ?? [], snapshot?.misnamed ?? []);
@@ -199,7 +216,7 @@ export class ReferenceTable {
         documents.set(documentPath, count);
       }
     }
-    return { definitions, citations, numbers };
+    return { definitions, citations, numbers, latex };
   }
 
   /** Takes the Project in a folder. Returns whether it differs from before. */
@@ -231,49 +248,16 @@ export class ReferenceTable {
       : undefined;
   }
 
-  /**
-   * The LaTeX files that are one document with a LaTeX file, by the `\input`
-   * and the `\include` of each, as LaTeX reads them: from the folder of the
-   * main file, which is that of the file itself or one above it.
-   */
-  private latexDocumentOf(documentPath: string): ReadonlySet<string> {
-    if (this.latexDocuments === undefined) {
-      const documents = new Map<string, Set<string>>();
-      const files = [...this.snapshots.values()].filter(({ texInputs }) => texInputs !== undefined);
-      for (const { documentPath: file } of files) {
-        documents.set(file, new Set([file]));
-      }
-      for (const { documentPath: file, texInputs = [] } of files) {
-        for (const input of texInputs) {
-          const included = this.includedFile(file, input, documents);
-          const parts = documents.get(file);
-          const others = included === undefined ? undefined : documents.get(included);
-          if (parts === undefined || others === undefined || parts === others) {
-            continue;
-          }
-          for (const part of others) {
-            parts.add(part);
-            documents.set(part, parts);
-          }
-        }
-      }
-      this.latexDocuments = documents;
-    }
-    return this.latexDocuments.get(documentPath) ?? new Set();
-  }
-
-  private includedFile(
-    file: string,
-    input: string,
-    files: ReadonlyMap<string, unknown>,
-  ): string | undefined {
-    for (let folder = pathDirname(file); ; folder = pathDirname(folder)) {
-      const named = resolvePath(folder, input);
-      const found = [named, `${named}.tex`].find((candidate) => files.has(candidate));
-      if (found !== undefined || folder === pathDirname(folder)) {
-        return found;
-      }
-    }
+  /** Which LaTeX files are one document. */
+  latexDocuments(): LatexDocuments {
+    this.latex ??= new LatexDocuments(
+      new Map(
+        [...this.snapshots.values()].flatMap(({ documentPath, latex }) =>
+          latex === undefined ? [] : [[documentPath, latex] as const],
+        ),
+      ),
+    );
+    return this.latex;
   }
 
   /**
@@ -284,11 +268,11 @@ export class ReferenceTable {
    */
   ownLabelSites(documentPath: string, label: string): string[] {
     const sites = this.texLabels.get(label);
-    if (sites === undefined || this.snapshots.get(documentPath)?.texInputs === undefined) {
+    if (sites === undefined || this.snapshots.get(documentPath)?.latex === undefined) {
       return [];
     }
-    const document = this.latexDocumentOf(documentPath);
-    return [...new Set(sites)].filter((site) => document.has(site));
+    const { files } = this.latexDocuments().documentOf(documentPath);
+    return [...new Set(sites)].filter((site) => files.has(site));
   }
 
   /** The documents that refer to a label, with the count of their references to it. */
@@ -414,15 +398,86 @@ export class ReferenceTable {
   numbersOf(labels: Iterable<string>): Map<string, PrintedReference> {
     const numbers = new Map<string, PrintedReference>();
     for (const label of labels) {
-      const documentPath = this.definitionOf(label)?.documentPath;
-      if (documentPath !== undefined) {
+      if (this.definitionOf(label) !== undefined) {
+        const target = this.targetOf(label)?.target;
         numbers.set(
           label,
-          this.numbersIn(documentPath)?.references.get(label) ?? { word: "", number: "" },
+          target === undefined ? { word: "", number: "" } : printedReference(target),
         );
       }
     }
     return numbers;
+  }
+
+  /** The number of a label that has exactly one definition, on something with a number. */
+  private targetOf(label: string): { documentPath: string; target: NumberedTarget } | undefined {
+    const documentPath = this.definitionOf(label)?.documentPath;
+    const target =
+      documentPath === undefined ? undefined : this.numbersIn(documentPath)?.references.get(label);
+    return documentPath === undefined || target === undefined
+      ? undefined
+      : { documentPath, target };
+  }
+
+  /**
+   * What the numbers of a part of a text come from: how far its PDF has
+   * counted before `offset`, and the numbers of the labels that the part
+   * refers to. A label is that of the text itself, or else the one that the
+   * editor shows.
+   *
+   * @param   {DocumentReferenceSnapshot}  text    What the whole text defines and refers to
+   * @param   {number}                     offset  Where the part begins
+   * @param   {Iterable<string>}           labels  The labels that the part refers to
+   */
+  numberingContext(
+    { documentPath, numbered, numberedAt }: DocumentReferenceSnapshot,
+    offset: number,
+    labels: Iterable<string>,
+  ): NumberingContext {
+    const { template, files } = this.pdfOf(documentPath);
+    const counters = new NumberCounters(numberingScheme(template));
+    const printed = new Map<string, NumberedTarget>();
+    for (const file of files) {
+      if (file === documentPath) {
+        break;
+      }
+      for (const [label, target] of counters.number(this.snapshots.get(file)?.numbered ?? [])
+        .references) {
+        printed.set(label, printed.get(label) ?? target);
+      }
+    }
+    const begun = numberedAt.findIndex((at) => at >= offset);
+    const before = begun === -1 ? numbered.length : begun;
+    const first = counters.number(numbered.slice(0, before)).references;
+    const state = counters.state;
+    const own = new Map([...counters.number(numbered.slice(before)).references, ...first]);
+
+    const order = new Map(
+      [...new Set([...printed.keys(), ...first.keys(), ...own.keys()])].map((label, index) => [
+        label,
+        index,
+      ]),
+    );
+    const targets: NumberingContext["targets"] = {};
+    for (const label of labels) {
+      const inPdf = own.get(label) ?? printed.get(label);
+      if (inPdf !== undefined) {
+        targets[label] = { ...inPdf, place: order.get(label)! };
+        continue;
+      }
+      const elsewhere = this.targetOf(label);
+      if (elsewhere !== undefined) {
+        const { rootPath = elsewhere.documentPath } =
+          this.printingRoot(elsewhere.documentPath) ?? {};
+        targets[label] = {
+          ...elsewhere.target,
+          // The numbers of two PDFs do not follow each other.
+          scope: `${rootPath} ${elsewhere.target.scope}`,
+          place: order.size + Object.keys(targets).length,
+        };
+      }
+    }
+    return { ...state, targets, template };
   }
 
   /** The numbers of the headings that the outline of a document lists. */
@@ -441,18 +496,29 @@ export class ReferenceTable {
       : undefined;
   }
 
-  /** The files of a Project are one PDF, and each other document is a PDF alone. */
-  private numbersIn(documentPath: string): DocumentNumbers | undefined {
+  /**
+   * The PDF that prints a document: the files of its Project are one, and each
+   * other document is one alone.
+   */
+  private pdfOf(documentPath: string): { pdf: string; template: string; files: string[] } {
     const root = this.printingRoot(documentPath);
     const pdf = root?.rootPath ?? documentPath;
+    const separator = documentPath.charAt(pdf.length);
+    return {
+      pdf,
+      template: root?.texTemplate || this.texTemplate,
+      files: root?.files.map(
+        (file) => root.rootPath + separator + file.replaceAll("/", separator),
+      ) ?? [documentPath],
+    };
+  }
+
+  private numbersIn(documentPath: string): DocumentNumbers | undefined {
+    const { pdf, template, files } = this.pdfOf(documentPath);
     let numbers = this.numbersOfPdfs.get(pdf);
     if (numbers === undefined) {
       numbers = new Map();
-      const counters = new NumberCounters(numberingScheme(root?.texTemplate || this.texTemplate));
-      const separator = documentPath.charAt(pdf.length);
-      const files = root?.files.map(
-        (file) => root.rootPath + separator + file.replaceAll("/", separator),
-      ) ?? [documentPath];
+      const counters = new NumberCounters(numberingScheme(template));
       for (const file of files) {
         const snapshot = this.snapshots.get(file);
         if (snapshot !== undefined && !numbers.has(file)) {

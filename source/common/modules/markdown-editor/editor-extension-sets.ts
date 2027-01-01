@@ -50,7 +50,10 @@ import { snippetsUpdateField } from "./autocomplete/snippets";
 import { texCommandAutocomplete } from "./autocomplete/tex";
 import { markdownFolding } from "./code-folding/markdown";
 import { externalLinterExtension } from "./diagnostics/external-linter-adapter";
-import { markdownDiagnosticExtensions } from "./diagnostics/markdown-diagnostic-plugins";
+import {
+  latexDiagnosticExtensions,
+  markdownDiagnosticExtensions,
+} from "./diagnostics/markdown-diagnostic-plugins";
 import { bySeverity, documentProblems, isHint } from "./diagnostics/problems-panel";
 import { zettlrKeymap } from "./keymaps";
 import { getCustomShortcut } from "./keymaps/shortcuts";
@@ -248,6 +251,23 @@ function getGenericCodeExtensions(options: CoreExtensionOptions): Extension[] {
 }
 
 /**
+ * The gutter is presentation-only. Provider semantics and configuration do not
+ * live in the editor. It shows any linter warnings and errors *except* wrongly
+ * spelled words, since that would be weird, and hints, which name no fault.
+ */
+function diagnosticGutter(): Extension {
+  const problemsOfTheGutter = (diagnostics: readonly Diagnostic[]): Diagnostic[] =>
+    diagnostics.filter(
+      (d) =>
+        d.source !== "spellcheck" && d.source?.startsWith("language-tool") === false && !isHint(d),
+    );
+  return lintGutter({
+    markerFilter: problemsOfTheGutter,
+    tooltipFilter: (diagnostics) => problemsOfTheGutter(diagnostics).sort(bySeverity),
+  });
+}
+
+/**
  * This public function returns a set of extensions required to run a default
  * Zettlr Markdown editor. These include:
  *
@@ -273,20 +293,6 @@ function getGenericCodeExtensions(options: CoreExtensionOptions): Extension[] {
  * @return  {Extension[]}                    An array of Markdown extensions
  */
 export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[] {
-  // The gutter is presentation-only. Provider semantics and configuration do
-  // not live in the editor.
-  // Show any linter warnings and errors in the gutter *except* wrongly spelled
-  // words, since that would be weird, and hints, which name no fault.
-  const problemsOfTheGutter = (diagnostics: readonly Diagnostic[]): Diagnostic[] =>
-    diagnostics.filter(
-      (d) =>
-        d.source !== "spellcheck" && d.source?.startsWith("language-tool") === false && !isHint(d),
-    );
-  const diagnosticGutter = lintGutter({
-    markerFilter: problemsOfTheGutter,
-    tooltipFilter: (diagnostics) => problemsOfTheGutter(diagnostics).sort(bySeverity),
-  });
-
   return [
     ...getCoreExtensions(options),
     bracketsOfText,
@@ -298,7 +304,7 @@ export function getMarkdownExtensions(options: CoreExtensionOptions): Extension[
     // The parser generates the AST for the document ...
     // The gutters show from the left in the order of this list.
     showLineNumbers(options.initialConfig.showMarkdownLineNumbers),
-    diagnosticGutter,
+    diagnosticGutter(),
     markdownEditor({
       host: zettlrHost,
       settings: editorSettingsOf(options.initialConfig),
@@ -369,6 +375,8 @@ export function getTexExtensions(options: CoreExtensionOptions): Extension[] {
     bracketsOfText,
     StreamLanguage.define(stex),
     texCommandAutocomplete,
+    diagnosticGutter(),
+    latexDiagnosticExtensions(),
   ];
 }
 

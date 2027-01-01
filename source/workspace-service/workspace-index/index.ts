@@ -549,7 +549,7 @@ export class WorkspaceIndex implements ServiceProvider {
   }
 
   /** The descriptor of a path, or null when the path is not on disk. */
-  private async findDescriptor(absPath: string): Promise<IndexedDescriptor | null> {
+  async findDescriptor(absPath: string): Promise<IndexedDescriptor | null> {
     if (!this.deadWorkspaces.has(absPath)) {
       const examination = examinePath(absPath, true);
       if (examination.examined && examination.stats === undefined) {

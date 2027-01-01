@@ -14,6 +14,7 @@
  * END HEADER
  */
 
+import type { WikilinkFormat } from "@dzack/pandoc-editor/markdown-utils/index";
 import { extractASTNodes, markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import type {
   Heading,
@@ -21,7 +22,8 @@ import type {
 } from "@dzack/pandoc-editor/markdown-utils/markdown-ast/index";
 import {
   fragmentHeadingIndex,
-  type WikilinkReading,
+  type WikilinkDocument,
+  WikilinkIndex,
 } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 
@@ -50,6 +52,47 @@ export interface WikilinkExportMap {
   links: Record<string, WikilinkDestination>;
 }
 
+/** What the map takes from the text of an input. */
+export interface ReadExportInput {
+  path: string;
+  headings: Heading[];
+  /** The wikilinks, in the order of the text. */
+  links: Array<{ raw: string; target: string; fragment: string | undefined }>;
+}
+
+/** Reads the headings and the wikilinks of the inputs of an export. */
+export function readExportInputs(
+  inputs: readonly ExportInput[],
+  linkFormat: WikilinkFormat,
+): ReadExportInput[] {
+  return inputs.map(({ path, markdown }) => {
+    const ast = markdownToAST(markdown, null, linkFormat);
+    return {
+      path,
+      headings: extractASTNodes(ast, "Heading") as Heading[],
+      links: (extractASTNodes(ast, "ZettelkastenLink") as ZettelkastenLink[]).map(
+        ({ target: raw }) => ({ raw, ...splitWikilinkTarget(raw) }),
+      ),
+    };
+  });
+}
+
+/**
+ * Whether a link of the inputs can name an input. Only then does the map
+ * depend on the other documents of the workspace, one of which can have the
+ * same name: a target that no input has as a name leads out of the export,
+ * and `[[#heading]]` names its own document.
+ */
+export function namesAnInput(
+  inputs: readonly ReadExportInput[],
+  documents: readonly WikilinkDocument[],
+): boolean {
+  const index = new WikilinkIndex(documents);
+  return inputs.some(({ path, links }) =>
+    links.some(({ target }) => target !== "" && index.resolve(target, path).status !== "missing"),
+  );
+}
+
 /**
  * Resolves every wikilink of `inputs` that names a document of the export. A
  * link without a `#heading` leads to the first heading of its document; a
@@ -58,49 +101,49 @@ export interface WikilinkExportMap {
  * heading.
  */
 export function wikilinkExportMap(
-  inputs: ExportInput[],
-  { index, linkFormat }: WikilinkReading,
+  inputs: readonly ReadExportInput[],
+  index: Pick<WikilinkIndex, "resolve">,
 ): WikilinkExportMap {
-  const asts = inputs.map((input) => markdownToAST(input.markdown, null, linkFormat));
-  const headings = asts.map((ast) => extractASTNodes(ast, "Heading") as Heading[]);
   const links: Record<string, WikilinkDestination> = {};
 
-  for (const [position, input] of inputs.entries()) {
-    for (const link of extractASTNodes(asts[position], "ZettelkastenLink") as ZettelkastenLink[]) {
-      const { target, fragment } = splitWikilinkTarget(link.target);
-      const resolution = index.resolve(target, input.path);
-      if (resolution.status !== "resolved") {
-        continue;
-      }
-      const documentPath = resolution.path;
+  const documentOf = (target: string, source: string): string | undefined => {
+    if (target === "") {
+      return source;
+    }
+    const resolution = index.resolve(target, source);
+    return resolution.status === "resolved" ? resolution.path : undefined;
+  };
+
+  for (const input of inputs) {
+    for (const { raw, target, fragment } of input.links) {
+      const documentPath = documentOf(target, input.path);
       const destinationInput = inputs.findIndex((candidate) => candidate.path === documentPath);
       if (destinationInput < 0) {
         continue;
       }
+      const { headings } = inputs[destinationInput];
       const heading =
-        fragment === undefined || fragment === ""
-          ? 0
-          : fragmentHeadingIndex(headings[destinationInput], fragment);
+        fragment === undefined || fragment === "" ? 0 : fragmentHeadingIndex(headings, fragment);
       if (heading < 0) {
         continue;
       }
-      if (headings[destinationInput].length === 0) {
+      if (headings.length === 0) {
         throw new Error(
-          `The link [[${link.target}]] in ${input.path} names ${documentPath}, which has no heading to link to`,
+          `The link [[${raw}]] in ${input.path} names ${documentPath}, which has no heading to link to`,
         );
       }
-      const previous = links[link.target];
+      const previous = links[raw];
       if (
         previous !== undefined &&
         (previous.input !== destinationInput || previous.heading !== heading)
       ) {
         throw new Error(
-          `The link [[${link.target}]] leads to different places in the files of this export`,
+          `The link [[${raw}]] leads to different places in the files of this export`,
         );
       }
-      links[link.target] = { input: destinationInput, heading };
+      links[raw] = { input: destinationInput, heading };
     }
   }
 
-  return { inputs: headings.map((list) => ({ headings: list.length })), links };
+  return { inputs: inputs.map(({ headings }) => ({ headings: headings.length })), links };
 }

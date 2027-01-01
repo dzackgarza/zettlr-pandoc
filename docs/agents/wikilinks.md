@@ -80,7 +80,11 @@
   `~/.pandoc/filters/wikilinks.lua` before each other filter. The filter
   turns each resolved link into a link to that heading and any other link into
   its label; it resolves nothing itself. A link to a document outside the
-  export is its label. Proof: `test/export-document.spec.ts`.
+  export is its label. The map waits for the index of the workspace only if a
+  target can name an input (`namesAnInput`): another document could have the
+  same name. An export or a copy during the first reading of large folders
+  needs no other document. Proof: `test/export-document.spec.ts`,
+  `test/workspace-links.spec.ts`.
 - **Renderer imports:** `wikilink-resolution.ts` takes its path functions from
   `path-browserify`, so it also runs in a web view. Node `path` is an empty
   module in the renderer bundle. In Zettlr no window holds an index: editor

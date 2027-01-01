@@ -64,6 +64,7 @@ import {
   RECIPE_OUTPUT_WITH_UNDEFINED_REFERENCE,
   type RecordingJust,
 } from "./recording-just";
+import { type ShownError, shownErrors } from "./shown-errors";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
 /** A document with the LaTeX delimiters of math, which the editor reads as math. */
@@ -101,13 +102,6 @@ const LATEX = "LaTeX.yaml";
 const WORD = "Microsoft Word.yaml";
 const WORKING_DIRECTORY = "Working directory";
 
-/** An error that the export showed. */
-interface ErrorMessage {
-  title: string;
-  message: string;
-  contents: string | undefined;
-}
-
 describe("Export of one document", function () {
   let root: string;
   let scripts: string;
@@ -119,7 +113,7 @@ describe("Export of one document", function () {
   let assets: AssetsProvider;
   let config: ConfigProvider;
   let services: DocumentExportServices;
-  const errorMessages: ErrorMessage[] = [];
+  const errorMessages: ShownError[] = [];
   /** The undefined references of each question of an export. */
   const asked: string[][] = [];
   let exportAnyway = false;
@@ -230,9 +224,7 @@ describe("Export of one document", function () {
           asked.push(references);
           return exportAnyway;
         },
-        showErrorMessage: (title: string, message: string, contents?: string) => {
-          errorMessages.push({ title, message, contents });
-        },
+        ...shownErrors(errorMessages),
       },
     };
   });
@@ -366,9 +358,27 @@ describe("Export of one document", function () {
       {
         title: "Export failed",
         message: "The export of Lattices.md wrote no file.",
-        contents: "Undefined control sequence. l.9 \\nothing\nlatexmk failed to produce output.pdf",
+        contents:
+          "Undefined control sequence. l.9 \\nothing\n\nlatexmk failed to produce output.pdf",
+        staysFor: document,
       },
     ]);
+  });
+
+  it("leads from an error to its line in the document, until the next export of the document", async function () {
+    const broken = path.join(root, "Broken.md");
+    await writeFile(broken, "# Genus\n\nThe form $\\nothing$ is even.\n");
+    await just.fail("! Undefined control sequence.\nl.9 The form \\(\\nothing\n", "");
+
+    await exportDocument(services, { file: broken, item: PDF, exportTo: "cwd" });
+    assert.deepEqual(
+      errorMessages.map(({ contents, staysFor }) => [contents, staysFor]),
+      [["Broken.md:3: Undefined control sequence. The form \\(\\nothing", broken]],
+    );
+
+    await just.forget();
+    await exportDocument(services, { file: broken, item: PDF, exportTo: "cwd" });
+    assert.deepEqual(errorMessages, []);
   });
 
   describe("with a reference that has no target", function () {
@@ -445,6 +455,7 @@ describe("Export of one document", function () {
         title: "The PDF has undefined references",
         message: `The export wrote ${path.join(root, "Lattices.pdf")}. It shows the key of each reference that has no target.`,
         contents: "Reference `thm:genus'",
+        staysFor: document,
       },
     ]);
     assert.deepEqual(notifications.shown, []);
@@ -460,9 +471,10 @@ describe("Export of one document", function () {
     assert.deepEqual(errorMessages, [
       {
         title: "The PDF has TeX errors",
-        message: `The export wrote ${path.join(root, "Lattices.pdf")}. TeX reported errors, so the PDF can lack text. A line number is a line of the TeX file that the recipe built.`,
+        message: `The export wrote ${path.join(root, "Lattices.pdf")}. TeX reported errors, so the PDF can lack text. A number after "l." is a line of the TeX file that the recipe built.`,
         // latexmk ran TeX two times; the error is shown one time.
         contents: "Undefined control sequence. l.117 \\undefinedmacro",
+        staysFor: document,
       },
     ]);
     assert.deepEqual(notifications.shown, [], "no message says that the export has no fault");

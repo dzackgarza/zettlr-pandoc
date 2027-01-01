@@ -24,9 +24,43 @@ export interface PrintedReference {
   number: string;
 }
 
+/** The number of a labelled element, and what it counts among. */
+export interface NumberedTarget {
+  /** The key of its words, as `lemma`, `eq` or `subsec` */
+  kind: string;
+  /** The number without the parentheses that a reference to a formula has */
+  number: string;
+  /** The last part of the number */
+  count: number;
+  /** What the count belongs to: two elements with one scope follow each other by their counts */
+  scope: string;
+}
+
+/**
+ * How far the counters of a PDF have come, as the metadata field
+ * `numbering-context` of the filter cross-references.lua takes it.
+ */
+interface CountersState {
+  sections: number[];
+  counts: Record<string, number>;
+  scopes: Record<string, string>;
+  lastSection: NumberedTarget;
+}
+
+/**
+ * What the numbers of a part of a document come from: the metadata field
+ * `numbering-context` of the filter cross-references.lua.
+ */
+export interface NumberingContext extends CountersState {
+  /** The labels that the part refers to, each with its place among the others */
+  targets: Record<string, NumberedTarget & { place: number }>;
+  /** The TeX template whose rules the numbers follow; empty for the default one */
+  template: string;
+}
+
 export interface DocumentNumbers {
-  /** The reference to each label; the first element with a label has it */
-  references: Map<string, PrintedReference>;
+  /** The number of each label; the first element with a label has it */
+  references: Map<string, NumberedTarget>;
   /** The number of each heading, in the order of the text; empty for one that has none */
   headings: string[];
 }
@@ -46,6 +80,11 @@ export function numbersTheorem(divClass: string): boolean {
 
 function wordOf(kind: string): string {
   return Object.hasOwn(WORDS, kind) ? WORDS[kind][0] : THEOREM_NAMES[kind].toLowerCase();
+}
+
+/** What a reference to an element prints. */
+export function printedReference({ kind, number }: NumberedTarget): PrintedReference {
+  return { word: wordOf(kind), number: kind === "eq" ? `(${number})` : number };
 }
 
 const ROMAN: ReadonlyArray<readonly [number, string]> = [
@@ -94,19 +133,29 @@ export class NumberCounters {
   private readonly sections: number[];
   /** The count of each other counter, and the sections in which it began */
   private readonly counts = new Map<string, { scope: string; count: number }>();
-  private lastSection: PrintedReference = { word: wordOf("sec"), number: "" };
+  private lastSection: NumberedTarget = { kind: "sec", number: "", count: 0, scope: "" };
 
   constructor(private readonly scheme: NumberingScheme) {
     this.sections = scheme.sections.map(() => 0);
+  }
+
+  get state(): CountersState {
+    const counters = [...this.counts];
+    return {
+      sections: [...this.sections],
+      counts: Object.fromEntries(counters.map(([name, { count }]) => [name, count])),
+      scopes: Object.fromEntries(counters.map(([name, { scope }]) => [name, scope])),
+      lastSection: this.lastSection,
+    };
   }
 
   /** Counts the elements of the next file. */
   number(elements: readonly NumberedElement[]): DocumentNumbers {
     const references: DocumentNumbers["references"] = new Map();
     const headings: string[] = [];
-    const refer = (label: string | undefined, printed: PrintedReference): void => {
+    const refer = (label: string | undefined, target: NumberedTarget): void => {
       if (label !== undefined && !references.has(label)) {
-        references.set(label, printed);
+        references.set(label, target);
       }
     };
     for (const element of elements) {
@@ -119,26 +168,24 @@ export class NumberCounters {
         }
         case "theorem": {
           const { divClass, label } = element;
-          refer(label, { word: wordOf(divClass), number: this.countTheorem(divClass) });
+          refer(label, { kind: divClass, ...this.countTheorem(divClass) });
           break;
         }
         case "fig": {
-          const number = this.countElement("fig");
-          const word = wordOf("fig");
-          refer(element.label, { word, number });
+          const figure = this.countElement("fig");
+          refer(element.label, { kind: "fig", ...figure });
           for (const [index, part] of (element.parts ?? []).entries()) {
-            const letter = String.fromCharCode(97 + index);
-            refer(part ?? undefined, { word, number: number + letter });
+            refer(part ?? undefined, {
+              kind: "fig",
+              number: figure.number + String.fromCharCode(97 + index),
+              count: index + 1,
+              scope: `figure ${figure.number}`,
+            });
           }
           break;
         }
-        case "eq":
-          refer(element.label, { word: wordOf("eq"), number: `(${this.countElement("eq")})` });
-          break;
-        default: {
-          const number = this.countElement(element.kind);
-          refer(element.label, { word: wordOf(element.kind), number });
-        }
+        default:
+          refer(element.label, { kind: element.kind, ...this.countElement(element.kind) });
       }
     }
     return { references, headings };
@@ -169,12 +216,17 @@ export class NumberCounters {
     if (standsAlone !== true) {
       this.sections.fill(0, level);
     }
-    this.lastSection = { word: wordOf(word), number: this.sectionNumber(level) };
+    this.lastSection = {
+      kind: word,
+      number: this.sectionNumber(level),
+      count: this.sections[level - 1],
+      scope: `${level} ${this.sectionNumber(level - 1)}`,
+    };
     return true;
   }
 
   /** Counts one more of a counter that begins again with each section of the level `within`. */
-  private step(counter: string, within: number): { count: number; section: string } {
+  private step(counter: string, within: number): { count: number; scope: string; section: string } {
     const scope = this.sections
       .slice(0, within)
       .filter((_count, index) => this.scheme.sections[index].standsAlone !== true)
@@ -182,22 +234,23 @@ export class NumberCounters {
     const last = this.counts.get(counter);
     const count = last?.scope === scope ? last.count + 1 : 1;
     this.counts.set(counter, { scope, count });
-    return { count, section: within === 0 ? "" : this.sectionNumber(within) };
+    return { count, scope, section: within === 0 ? "" : this.sectionNumber(within) };
   }
 
-  private countTheorem(divClass: string): string {
+  private countTheorem(divClass: string): Omit<NumberedTarget, "kind"> {
     const { within, ownCounter } = this.scheme.theorems;
-    const { count, section } = this.step(
+    const { count, scope, section } = this.step(
       ownCounter.includes(divClass) ? divClass : "theorem",
       within,
     );
-    return within === 0 ? `${count}` : `${section}.${count}`;
+    return { number: within === 0 ? `${count}` : `${section}.${count}`, count, scope };
   }
 
   /** A chapter that has not begun is no part of the number of a figure: the report class writes it so. */
-  private countElement(kind: string): string {
+  private countElement(kind: string): Omit<NumberedTarget, "kind"> {
     const within = Object.hasOwn(this.scheme.within, kind) ? this.scheme.within[kind] : 0;
-    const { count, section } = this.step(kind, within);
-    return within > 0 && this.sections[within - 1] > 0 ? `${section}.${count}` : `${count}`;
+    const { count, scope, section } = this.step(kind, within);
+    const hasBegun = within > 0 && this.sections[within - 1] > 0;
+    return { number: hasBegun ? `${section}.${count}` : `${count}`, count, scope };
   }
 }

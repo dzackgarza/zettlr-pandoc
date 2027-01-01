@@ -122,6 +122,11 @@ export class TextDocument {
     return this.reading;
   }
 
+  /** The syntax tree of the text as Markdown. */
+  tree(linkFormat: WikilinkFormat): Tree {
+    return this.read(linkFormat).tree;
+  }
+
   /** The Markdown AST of the text. The readers share it and must not change it. */
   ast(linkFormat: WikilinkFormat): ASTNode {
     const reading = this.read(linkFormat);

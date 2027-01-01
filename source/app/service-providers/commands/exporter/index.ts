@@ -30,6 +30,10 @@ import { app } from "electron";
 import { promises as fs } from "fs";
 // Modules
 import path from "path";
+import type {
+  FragmentSources,
+  FragmentSourcesRequest,
+} from "source/workspace-service/fragment-sources/ipc-contract";
 import YAML from "yaml";
 import { runPandoc } from "../../../util/run-pandoc";
 import { runCommandExport } from "./command-exporter";
@@ -183,7 +187,7 @@ async function runExport(
     csl: options.defaultsOverride?.csl,
     texTemplate: options.defaultsOverride?.texTemplate,
   });
-  const form = options.fragment === true ? " for a fragment, without its template" : "";
+  const form = options.fragment !== undefined ? " for a fragment, without its template" : "";
   logger.info(`[Export] ${options.item.id} runs${form}:`, describeResolvedExport(resolved));
 
   // This is basically the "plugin API"
@@ -216,7 +220,14 @@ async function runExport(
         math,
         assets.exportRevealJsDirectory,
         options.defaultsOverride,
-        options.fragment,
+        options.fragment && {
+          ...options.fragment,
+          sourcesOf: async (files) =>
+            await workspaceService.invoke("fragment-sources", {
+              command: "get",
+              payload: { text: inputs.map(({ markdown }) => markdown).join("\n"), ...files },
+            }),
+        },
       );
     },
   };
@@ -289,6 +300,12 @@ const FRAGMENT_DEFAULTS = {
   "html-math-method": { method: "mathml" },
 };
 
+/** Writes a file and answers its path. */
+async function writeText(file: string, text: string): Promise<string> {
+  await fs.writeFile(file, text, { encoding: "utf8" });
+  return file;
+}
+
 // REFERENCE: Full defaults file here: https://pandoc.org/MANUAL.html#default-files
 
 export async function writeDefaults(
@@ -304,7 +321,10 @@ export async function writeDefaults(
   revealJsDirectory: string,
   defaultsOverride?: DefaultsOverride,
   /** See `ExporterOptions.fragment`. */
-  fragment = false,
+  fragment?: NonNullable<ExporterOptions["fragment"]> & {
+    /** What the text of all inputs uses of these files. */
+    sourcesOf: (files: Omit<FragmentSourcesRequest, "text">) => Promise<FragmentSources>;
+  },
 ): Promise<string> {
   const defaultsFile = path.join(temporaryDirectory, "defaults.yml");
   const defaults = normalizePandocDefaults(rawDefaults, "provided defaults");
@@ -342,7 +362,7 @@ export async function writeDefaults(
   // `latex_macros` expands them (`MacroInput`). Of the readers of Pandoc only
   // `markdown` has that extension (`pandoc --list-extensions=<reader>`);
   // with another reader the writer would get each macro as raw TeX.
-  const macroInput = (fragment ? fragmentMacroInput : macroInputOf)(
+  const macroInput = (fragment === undefined ? macroInputOf : fragmentMacroInput)(
     defaults.writer as string,
     math.pandocDirectory,
   );
@@ -381,7 +401,18 @@ export async function writeDefaults(
   if (absent !== undefined) {
     throw new Error(trans("The citation library %s is no file.", absent));
   }
-  defaults.bibliography.push(...bibliography);
+  const used = await fragment?.sourcesOf({
+    libraries: bibliography,
+    macroInput: macroInput?.file,
+  });
+  for (const [index, library] of bibliography.entries()) {
+    const cited = used?.libraries[index] ?? null;
+    defaults.bibliography.push(
+      cited === null
+        ? library
+        : await writeText(path.join(temporaryDirectory, `cited-${index}.bib`), cited),
+    );
+  }
 
   // The style of the export (that of a Project) goes before the setting.
   const override: ExportOverride = {
@@ -420,7 +451,7 @@ export async function writeDefaults(
     override,
     config.export,
   );
-  if (fragment) {
+  if (fragment !== undefined) {
     delete defaults.template;
   } else if (template?.from === "pandoc-directory") {
     // The template of ~/.pandoc for the writer owns the math of the export.
@@ -444,8 +475,13 @@ export async function writeDefaults(
   // and Pandoc count by the rules of this LaTeX template.
   if (readsMarkdown) {
     const writer = defaults.writer as string;
-    const numberedAs = numberingTemplate(writer, template, override, config.export);
+    const ownTemplate = numberingTemplate(writer, template, override, config.export);
+    // An excerpt goes on from the numbers that the application shows.
+    const numberedAs = fragment?.numbering.template || ownTemplate;
     defaults.metadata["numbering-template"] = numberedAs;
+    if (fragment !== undefined) {
+      defaults.metadata["numbering-context"] = JSON.stringify(fragment.numbering);
+    }
     Object.assign(defaults, numberingDefaults(writer, numberedAs));
   }
 
@@ -467,12 +503,16 @@ export async function writeDefaults(
     if (!Array.isArray(inputs)) {
       throw new TypeError("A Pandoc export names its inputs in input-files");
     }
-    defaults["input-files"] = [macroInput.file, ...inputs];
+    const file =
+      used === undefined
+        ? macroInput.file
+        : await writeText(path.join(temporaryDirectory, "math-macros.md"), used.macros);
+    defaults["input-files"] = [file, ...inputs];
   }
 
   // The template owns the math. The application names the MathJax that it
   // brings and where its fonts are (`export-math.ts`).
-  if (fragment) {
+  if (fragment !== undefined) {
     Object.assign(defaults, FRAGMENT_DEFAULTS);
   } else {
     setMathPlaces(defaults as Record<string, unknown>, math);

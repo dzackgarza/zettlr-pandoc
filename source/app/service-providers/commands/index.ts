@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { trans } from "@common/i18n-main";
+import type { DocumentExcerpt } from "@common/language-server/document-excerpt";
 import { sendIPCMessage } from "@common/util/broadcast-ipc-message";
 import enumDictFiles from "@common/util/enum-dict-files";
 import enumLangFiles from "@common/util/enum-lang-files";
@@ -197,9 +198,11 @@ export type ApplicationIPCContract = {
     request: { payload?: undefined };
     response: string[];
   };
-  /** The HTML of the text of a document, as its HTML export has it. */
+  /** The HTML of an excerpt of a document, as the HTML export of the document has it. */
   "get-document-html": {
-    request: { payload: { filePath: string; text: string } };
+    request: {
+      payload: { filePath: string; excerpt: Pick<DocumentExcerpt, "text" | "numbering"> };
+    };
     response: HtmlFragment;
   };
   "get-document-bibliography": {
@@ -218,7 +221,13 @@ export type ApplicationIPCContract = {
     request: { payload: string };
     response: void;
   };
-  "copy-html": {
+  /** Puts a text on the clipboard. */
+  "copy-text": {
+    request: { payload: string };
+    response: void;
+  };
+  /** Adds the HTML of a text that `copy-text` put on the clipboard, if the text is still there. */
+  "add-html-of-copied-text": {
     request: { payload: { html: string; text: string } };
     response: void;
   };
@@ -511,10 +520,18 @@ export default class CommandProvider extends ProviderContract {
         }
         clipboard.writeImage(image);
       },
+      "copy-text": (text) => {
+        clipboard.writeText(text);
+      },
       // A window that writes HTML turns each address in it into one of the
       // window itself, `#fn1` too.
-      "copy-html": ({ html, text }) => {
-        clipboard.write({ html, text });
+      "add-html-of-copied-text": ({ html, text }) => {
+        const isCopied = (content: string): boolean =>
+          content.replaceAll("\r\n", "\n") === text.replaceAll("\r\n", "\n");
+        // What the author copied meanwhile, here or in another program, stays.
+        if (clipboard.readHTML() === "" && isCopied(clipboard.readText())) {
+          clipboard.write({ html, text });
+        }
       },
       "dir-bind-quarto-manifest": async (payload) =>
         await dirBindQuartoManifest.run("dir-bind-quarto-manifest", payload),
@@ -570,8 +587,8 @@ export default class CommandProvider extends ProviderContract {
           command: "get-database",
           payload: { documentPath: filePath, text: this._app.documents.unsavedText(filePath) },
         }),
-      "get-document-html": async ({ filePath, text }) =>
-        await documentFragment(this._app, filePath, text),
+      "get-document-html": async ({ filePath, excerpt }) =>
+        await documentFragment(this._app, filePath, excerpt),
       "import-files": async () => await importFiles.run("import-files", undefined),
       "import-lang-file": async () => await importLangFile.run("import-lang-file", undefined),
       "list-justfile-commands": async (repoRoots) => {

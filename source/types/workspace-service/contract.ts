@@ -28,6 +28,7 @@ import type {
   DictionaryProviderIPCContract,
 } from "source/workspace-service/dictionary/ipc-contract";
 import type { DocumentLintIPCContract } from "source/workspace-service/document-lint/ipc-contract";
+import type { FragmentSourcesIPCContract } from "source/workspace-service/fragment-sources/ipc-contract";
 import type { WorkspaceLinksIPCContract } from "source/workspace-service/links/ipc-contract";
 import type { WorkspaceReferencesIPCContract } from "source/workspace-service/references/ipc-contract";
 import type { SearchIPCContract } from "source/workspace-service/search/ipc-contract";
@@ -45,6 +46,7 @@ export interface ServiceInvokeContracts {
   "dictionary-provider": DictionaryProviderIPCContract;
   "document-lint": DocumentLintIPCContract;
   "document-bibliographies": DocumentBibliographiesIPCContract;
+  "fragment-sources": FragmentSourcesIPCContract;
   search: SearchIPCContract;
   "stats-provider": StatsProviderIPCContract;
   "tikz-figures": TikzFiguresIPCContract;

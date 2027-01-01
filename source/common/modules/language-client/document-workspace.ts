@@ -30,6 +30,11 @@ import {
   type SourceDiagnosticReport,
 } from "@common/language-server/diagnostics";
 import {
+  type DocumentExcerpt,
+  type DocumentExcerptParams,
+  DocumentExcerptRequest,
+} from "@common/language-server/document-excerpt";
+import {
   type CitationReading,
   type DocumentReferences,
   DocumentReferencesRequest,
@@ -44,12 +49,13 @@ import {
   type NumberedHeading,
   symbolHeadings,
 } from "@common/language-server/heading-symbols";
-import { offsetAt, positionAt } from "@common/language-server/positions";
+import { offsetAt, positionAt, rangeAt } from "@common/language-server/positions";
 import {
   type TextStatistics,
   TextStatisticsRequest,
 } from "@common/language-server/text-statistics";
 import { boundedChangesBetween } from "@common/util/text-changes";
+import type { SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { DocumentHeading } from "@dzack/pandoc-editor/util/document-headings";
 import { splitWikilinkTarget } from "@dzack/pandoc-editor/util/wikilink-target";
 import {
@@ -537,14 +543,16 @@ export class LanguageDocument {
     });
   }
 
-  /** The completions at a place of the text that the document has now. */
   /**
-   * The completions at a place of the text. The answer stands for the text that
-   * the author types on from there, so a change does not cancel the request.
-   * When the server ends before it answers, the next one gets the request. The
-   * result is undefined when the text changed before a server had it.
+   * Asks the server about the text that the document has now, for an answer that
+   * stands for it also when the author types on: a change does not cancel the
+   * request. When the server ends before it answers, the next one gets the
+   * request. The result is undefined when the text changed before a server had it.
    */
-  async completions(position: number): Promise<ServerCompletion[] | undefined> {
+  private async askOnce<Params extends object, Result>(
+    method: string,
+    parameters: Params,
+  ): Promise<Result | undefined> {
     const { client } = this.workspace;
     const { text } = this;
     for (;;) {
@@ -554,17 +562,35 @@ export class LanguageDocument {
           return undefined;
         }
         this.sync();
-        const list = await client.request<CompletionParams, CompletionList | null>(
-          "textDocument/completion",
-          { textDocument: { uri: this.uri }, position: positionAt(text, position) },
+        return await client.request<Params & { textDocument: TextDocumentIdentifier }, Result>(
+          method,
+          { textDocument: { uri: this.uri }, ...parameters },
         );
-        return completionsOf(list, text, position);
       } catch (failure) {
         if (!(failure instanceof LanguageServerEnded)) {
           throw failure;
         }
       }
     }
+  }
+
+  /** The completions at a place of the text that the document has now. */
+  async completions(position: number): Promise<ServerCompletion[] | undefined> {
+    const { text } = this;
+    const list = await this.askOnce<Omit<CompletionParams, "textDocument">, CompletionList | null>(
+      "textDocument/completion",
+      { position: positionAt(text, position) },
+    );
+    return list === undefined ? undefined : completionsOf(list, text, position);
+  }
+
+  /** The text that Pandoc reads for some parts of the text that the document has now. */
+  async excerpt(parts: readonly SourceRange[]): Promise<DocumentExcerpt | undefined> {
+    const { text } = this;
+    return await this.askOnce<Omit<DocumentExcerptParams, "textDocument">, DocumentExcerpt>(
+      DocumentExcerptRequest.method,
+      { ranges: parts.map(({ from, to }) => rangeAt(text, from, to)) },
+    );
   }
 
   /** An item of a completion with what the server leaves out of the list. */

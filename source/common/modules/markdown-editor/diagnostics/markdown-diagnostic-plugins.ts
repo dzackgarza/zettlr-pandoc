@@ -29,12 +29,14 @@ export function registerMarkdownDiagnosticPlugin(plugin: AnyDiagnosticPlugin): v
   MARKDOWN_DIAGNOSTIC_PLUGINS.set(id, plugin);
 }
 
-for (const source of [DiagnosticSource.flowmark, DiagnosticSource.spelling]) {
-  registerMarkdownDiagnosticPlugin({
+const [flowmark, spelling] = [DiagnosticSource.flowmark, DiagnosticSource.spelling].map(
+  (source): AnyDiagnosticPlugin => ({
     provider: languageServerDiagnosticProvider(source),
     context: (view) => ({ document: view.state.facet(languageDocument)() }),
-  });
-}
+  }),
+);
+registerMarkdownDiagnosticPlugin(flowmark);
+registerMarkdownDiagnosticPlugin(spelling);
 
 registerMarkdownDiagnosticPlugin({
   provider: languageToolDiagnosticProvider,
@@ -50,6 +52,11 @@ export function markdownDiagnosticExtensions(): Extension[] {
   return [...MARKDOWN_DIAGNOSTIC_PLUGINS.values()].flatMap((plugin) =>
     externalLinterPluginExtensions(plugin),
   );
+}
+
+/** The lint of a LaTeX file, which finds its references to a label that is missing. */
+export function latexDiagnosticExtensions(): Extension[] {
+  return externalLinterPluginExtensions(flowmark);
 }
 
 export function registeredMarkdownDiagnosticProviders(): string[] {

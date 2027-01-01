@@ -157,4 +157,27 @@ describe("MarkdownEditor configuration ownership", function () {
     assert.equal(editor.readabilityMode, true);
     editor.close();
   });
+
+  it("colors the sentences, and takes the colors off, when the mode is switched", async function () {
+    const editor = new MarkdownEditor(
+      view,
+      "leaf",
+      "window",
+      "/tmp/configuration-ownership.md",
+      authority,
+    );
+    await editor.ready;
+    editor.show();
+    editor.instance.dispatch({ changes: { from: 0, insert: "One short sentence. Another." } });
+    const colored = (): number =>
+      editor.instance.contentDOM.querySelectorAll('[class*="cm-readability-"]').length;
+    assert.equal(colored(), 0);
+
+    toggleReadability(editor.instance);
+    assert.notEqual(colored(), 0);
+
+    toggleReadability(editor.instance);
+    assert.equal(colored(), 0);
+    editor.close();
+  });
 });

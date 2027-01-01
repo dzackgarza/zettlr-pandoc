@@ -21,6 +21,7 @@ export type EditorRequests = Pick<
   LanguageDocument,
   | "completions"
   | "diagnostics"
+  | "excerpt"
   | "headings"
   | "languageTool"
   | "referenceDefinition"

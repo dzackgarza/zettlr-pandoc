@@ -116,6 +116,35 @@ describe("The links of the workspaces", function () {
     }
   });
 
+  it("keeps an export waiting only for a link that another document can have as its name", async function () {
+    await workspaceOf({ "chain.md": "# One\n\n# Two\n" });
+    const other = await mkdtemp(path.join(tmpdir(), "workspace-links-other-"));
+    const exportMap = async (markdown: string): Promise<{ links: object; reading: boolean }> => {
+      const payload = { inputs: [{ path: at("chain.md"), markdown }] };
+      const { links } = await booted.service.invoke("workspace-links", {
+        command: "export-map",
+        payload,
+      });
+      const { reading } = await booted.service.invoke("workspace-links", {
+        command: "related-documents",
+        payload: { filePath: at("chain.md") },
+      });
+      return { links, reading };
+    };
+    try {
+      await writeFile(path.join(other, "chain.md"), "# Another\n");
+      booted.config.addPath(other);
+      assert.deepEqual(await exportMap("# One\n\n# Two\n\n[[#Two]] [[elsewhere]]\n"), {
+        links: { "#Two": { input: 0, heading: 1 } },
+        reading: true,
+      });
+      // Two documents have the name, so the link names none of them.
+      assert.deepEqual(await exportMap("# One\n\n[[chain]]\n"), { links: {}, reading: false });
+    } finally {
+      await rm(other, { recursive: true });
+    }
+  });
+
   it("gives the graph with the missing targets, and without the links of a document to itself", async function () {
     await workspaceOf({
       "chain.md": "---\ntitle: The chain\n---\n[[basis]] [[#Own]] [[nothing]]\n",

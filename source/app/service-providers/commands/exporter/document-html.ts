@@ -17,6 +17,7 @@
  */
 
 import { trans } from "@common/i18n-main";
+import type { DocumentExcerpt } from "@common/language-server/document-excerpt";
 import type AssetsProvider from "@providers/assets";
 import type ConfigProvider from "@providers/config";
 import type DocumentManager from "@providers/documents";
@@ -30,6 +31,7 @@ import { pathToFileURL } from "url";
 import { makeExport } from ".";
 import { exportWorkingDirectory, withDocumentText, withTextFile } from "./document-source";
 import type { ExportItem } from "./export-items";
+import type { ExporterOptions } from "./types";
 import { workspaceWikilinks } from "./wikilink-map-file";
 
 const HTML_ITEM = "HTML.yaml";
@@ -75,7 +77,7 @@ async function exportHtml(
   documentPath: string,
   textFile: string,
   targetDirectory: string,
-  fragment: boolean,
+  fragment?: ExporterOptions["fragment"],
 ): Promise<{ file: string; cwd: string }> {
   const cwd = await exportWorkingDirectory(app, documentPath, textFile);
   const { name, base, dir, ext } = path.parse(documentPath);
@@ -111,22 +113,21 @@ export async function documentPage(
   return await withDocumentText(
     app.documents,
     documentPath,
-    async (textFile) =>
-      (await exportHtml(app, documentPath, textFile, targetDirectory, false)).file,
+    async (textFile) => (await exportHtml(app, documentPath, textFile, targetDirectory)).file,
   );
 }
 
-/** The HTML of `text`, the text of a document. */
+/** The HTML of an excerpt of a document. */
 export async function documentFragment(
   app: DocumentHtmlServices,
   documentPath: string,
-  text: string,
+  { text, numbering }: Pick<DocumentExcerpt, "text" | "numbering">,
 ): Promise<HtmlFragment> {
   const target = await fs.mkdtemp(path.join(electronApp.getPath("temp"), "zettlr-html-"));
   return await withTextFile(
     documentPath,
     text,
-    async (textFile) => await exportHtml(app, documentPath, textFile, target, true),
+    async (textFile) => await exportHtml(app, documentPath, textFile, target, { numbering }),
   )
     .then(async ({ file, cwd }) => ({
       html: await fs.readFile(file, { encoding: "utf8" }),

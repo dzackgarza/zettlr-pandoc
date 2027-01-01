@@ -254,6 +254,26 @@ export interface ReferenceDefinition {
 }
 
 /**
+ * What a LaTeX file adds to its LaTeX document: LaTeX reads a main file with
+ * each file that it includes as one, and a reference finds a label in any of
+ * them. Each name of a file is as written, and null when it has a macro in it,
+ * so that only LaTeX knows the file.
+ */
+export interface LatexFile {
+  /** Each label, also one whose key has no family. */
+  labels: string[];
+  /** The references to a key without a family; the others are `occurrences`. */
+  references: TexLabel[];
+  inputs: Array<string | null>;
+  /** The main file that this one names for itself. */
+  main?: string;
+  /** Whether a LaTeX document starts with this file. */
+  isMain: boolean;
+  /** The documents whose labels this one finds too, each with a prefix (xr). */
+  externals: Array<{ file: string | null; prefix: string }>;
+}
+
+/**
  * A `\label{…}` of TeX that is no `ReferenceDefinition`: one in a LaTeX file,
  * or one in the raw TeX of a Markdown document that Pandoc does not count,
  * such as that of a theorem environment. A reference in TeX finds it; a
@@ -386,17 +406,15 @@ export interface DocumentReferenceSnapshot {
   definitions: ReferenceDefinition[];
   occurrences: ReferenceOccurrence[];
   texLabels: TexLabel[];
-  /**
-   * The files that a LaTeX file includes, as written; undefined for a Markdown
-   * document. LaTeX files that include each other are one document, whose
-   * references find the labels of that document.
-   */
-  texInputs?: string[];
+  /** Undefined for a Markdown document. */
+  latex?: LatexFile;
   misnamed: MisnamedLabel[];
   /** The cited keys that start as a label does, with a prefix that is no reference family. */
   unknownPrefixes: string[];
   /** What the PDF of the document numbers, in the order of the text. */
   numbered: NumberedElement[];
+  /** Where the block or the formula of each of them begins. */
+  numberedAt: number[];
 }
 
 /** A position by its line and its column, both counted from zero. */

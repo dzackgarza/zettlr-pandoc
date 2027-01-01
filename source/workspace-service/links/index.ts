@@ -35,7 +35,13 @@ import type { ServiceConfig } from "../service-config";
 import type { ServiceRegistry } from "../service-registry";
 import type { WorkspaceIndex } from "../workspace-index";
 import type { IndexedMarkdownFile } from "../workspace-index/indexed-file";
-import { wikilinkExportMap } from "./export-map";
+import {
+  type ExportInput,
+  namesAnInput,
+  readExportInputs,
+  type WikilinkExportMap,
+  wikilinkExportMap,
+} from "./export-map";
 import type {
   FlowmarkWikilinkResolution,
   LinkedDocument,
@@ -86,6 +92,7 @@ export class WorkspaceLinks {
       | "onIndexed"
       | "listedDescriptor"
       | "listedDescriptors"
+      | "findDescriptor"
       | "whenIndexed"
       | "isReading"
     >,
@@ -130,11 +137,7 @@ export class WorkspaceLinks {
         return this.resolveText(text, sourcePath);
       },
       "export-map": async ({ payload: { inputs } }) => {
-        await files.whenIndexed();
-        return wikilinkExportMap(inputs, {
-          index: this.names,
-          linkFormat: this.config.get("zkn.linkFormat"),
-        });
+        return await this.exportMap(inputs);
       },
       "retarget-links": async ({ payload }) => {
         await files.whenIndexed();
@@ -151,6 +154,26 @@ export class WorkspaceLinks {
   /** Resolves the target of a wikilink, before its `#` and `|`, in the document at `sourcePath`. */
   resolve(target: string, sourcePath: string): WikilinkResolution {
     return this.names.resolve(target, sourcePath);
+  }
+
+  /** Where the wikilinks of an export lead. It waits for the index only for a link that needs it. */
+  private async exportMap(inputs: readonly ExportInput[]): Promise<WikilinkExportMap> {
+    const read = readExportInputs(inputs, this.config.get("zkn.linkFormat"));
+    if (read.some(({ links }) => links.some(({ target }) => target !== ""))) {
+      const { openWorkspaces } = this.config.get("app");
+      const descriptors = await Promise.all(
+        read.map(async (input) => await this.files.findDescriptor(input.path)),
+      );
+      const documents = descriptors.flatMap((descriptor) =>
+        descriptor?.type === "file"
+          ? [wikilinkDocumentOf(descriptor.path, descriptor, openWorkspaces)]
+          : [],
+      );
+      if (namesAnInput(read, documents)) {
+        await this.files.whenIndexed();
+      }
+    }
+    return wikilinkExportMap(read, this.names);
   }
 
   private async headingLine(filePath: string, fragment: string): Promise<number | null> {

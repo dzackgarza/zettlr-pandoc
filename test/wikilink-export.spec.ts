@@ -3,7 +3,7 @@ import {
   WikilinkIndex,
 } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { deepStrictEqual, throws } from "assert";
-import { wikilinkExportMap } from "source/workspace-service/links/export-map";
+import { readExportInputs, wikilinkExportMap } from "source/workspace-service/links/export-map";
 
 const root = "/ws";
 
@@ -29,7 +29,7 @@ describe("Wikilink resolutions for an export", function () {
       },
       { path: `${root}/programs/chain.md`, markdown: CHAIN },
     ];
-    deepStrictEqual(wikilinkExportMap(inputs, { index, linkFormat: "link|title" }), {
+    deepStrictEqual(wikilinkExportMap(readExportInputs(inputs, "link|title"), index), {
       inputs: [{ headings: 1 }, { headings: 2 }],
       links: {
         "chain#second step": { input: 1, heading: 1 },
@@ -48,7 +48,7 @@ describe("Wikilink resolutions for an export", function () {
       },
     ];
     throws(
-      () => wikilinkExportMap(inputs, { index, linkFormat: "link|title" }),
+      () => wikilinkExportMap(readExportInputs(inputs, "link|title"), index),
       /leads to different places/,
     );
   });
@@ -59,7 +59,7 @@ describe("Wikilink resolutions for an export", function () {
       { path: `${root}/notes/basis.md`, markdown: "No heading.\n" },
     ];
     throws(
-      () => wikilinkExportMap(inputs, { index, linkFormat: "link|title" }),
+      () => wikilinkExportMap(readExportInputs(inputs, "link|title"), index),
       /no heading to link to/,
     );
   });

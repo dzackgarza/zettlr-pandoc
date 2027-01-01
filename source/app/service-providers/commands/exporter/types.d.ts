@@ -13,6 +13,8 @@
  * END HEADER
  */
 
+import type { DocumentError } from "@dts/common/author-message";
+import type { NumberingContext } from "@dzack/pandoc-editor/references/reference-numbering";
 import type { PandocRunnerOutput } from "../../../util/run-pandoc";
 import type { ExportItem } from "./export-items";
 
@@ -94,9 +96,11 @@ export interface ExporterOptions {
   defaultsOverride?: DefaultsOverride;
   /**
    * The body of an HTML document alone: no template, no script, no embedded
-   * file. Each formula is MathML, which needs neither.
+   * file. Each formula is MathML, which needs neither. The texts of the
+   * sources are excerpts of documents (`DocumentExcerpt`), which have their
+   * numbers from here.
    */
-  fragment?: boolean;
+  fragment?: { numbering: NumberingContext };
 }
 
 /**
@@ -126,11 +130,11 @@ export interface ExporterOutput {
    */
   targetFile: string | null;
   /**
-   * The errors that TeX reported for a PDF that the export still wrote, one
-   * entry for each error. Empty for an export without such an error, and for
-   * each export that does not run the PDF recipe.
+   * The errors that TeX reported, one entry for each error: the one that
+   * stopped it first, if one did. Empty for an export without such an error,
+   * and for each export that does not run the PDF recipe.
    */
-  texErrors: string[];
+  texErrors: DocumentError[];
   /**
    * The citations and references without a target that TeX named for a PDF
    * that the export still wrote, one entry for each. Empty for each export

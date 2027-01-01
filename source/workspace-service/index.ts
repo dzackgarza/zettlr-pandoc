@@ -34,6 +34,7 @@ import { DocumentBibliographies } from "./citations/document-bibliographies";
 import { Dictionaries } from "./dictionary";
 import { DocumentLint } from "./document-lint";
 import { FlowmarkServer } from "./flowmark";
+import { FragmentSourceReader } from "./fragment-sources";
 import { LanguageServer } from "./language-server";
 import { DocumentTexts } from "./language-server/document-texts";
 import { LanguageTool } from "./language-tool";
@@ -177,6 +178,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     new Statistics(main, registry, userData),
     citations,
     bibliographies,
+    new FragmentSourceReader(registry, home),
     dictionaries,
     figures,
     languageTool,

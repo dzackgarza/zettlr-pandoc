@@ -38,6 +38,7 @@ import { copyExportMathJax } from "../scripts/export-mathjax.js";
 import { bootDocumentManager } from "./documents-provider-seam";
 import { type BootedWorkspace, bootFsal } from "./fsal-seam";
 import { home, userData } from "./headless-electron-harness.cjs";
+import { type ShownError, shownErrors } from "./shown-errors";
 import { unexpectedStoreWriteFailure } from "./store-write-failure";
 
 const run = promisify(execFile);
@@ -122,13 +123,6 @@ const FORMATS = [
   "Reveal.js.yaml",
 ];
 
-/** An error that the export showed. */
-interface ErrorMessage {
-  title: string;
-  message: string;
-  contents: string | undefined;
-}
-
 describe("Bibliography of an export", function () {
   // A run of pdflatex and biber over one document.
   this.timeout(300_000);
@@ -141,7 +135,7 @@ describe("Bibliography of an export", function () {
   let assets: AssetsProvider;
   let services: DocumentExportServices;
   let globalLibrary: string | undefined;
-  const errorMessages: ErrorMessage[] = [];
+  const errorMessages: ShownError[] = [];
 
   /** The words of a file that an export wrote: the title of each work that it lists. */
   async function wordsOf(file: string): Promise<string> {
@@ -266,9 +260,7 @@ describe("Bibliography of an export", function () {
         askExportAnyway: async () => {
           throw new Error("No export of this spec has an undefined reference");
         },
-        showErrorMessage: (title: string, message: string, contents?: string) => {
-          errorMessages.push({ title, message, contents });
-        },
+        ...shownErrors(errorMessages),
       },
     };
   });

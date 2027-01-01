@@ -20,7 +20,7 @@
 
 import { WikilinkIndex } from "@dzack/pandoc-editor/util/wikilink-resolution";
 import { strict as assert } from "assert";
-import { wikilinkExportMap } from "source/workspace-service/links/export-map";
+import { readExportInputs, wikilinkExportMap } from "source/workspace-service/links/export-map";
 import { execPandocReference } from "./pandoc-reference";
 
 const EXPORT_READER = "markdown+tex_math_single_backslash+wikilinks_title_after_pipe";
@@ -60,7 +60,7 @@ function editorHeadingCount(markdown: string): number {
       aliases: [],
     })),
   );
-  const map = wikilinkExportMap(inputs, { index, linkFormat: "link|title" });
+  const map = wikilinkExportMap(readExportInputs(inputs, "link|title"), index);
   return map.inputs[1].headings;
 }
 

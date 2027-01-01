@@ -22,17 +22,25 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { markedHtml, markParts } from "@common/modules/markdown-editor/util/copied-html";
+import type { DocumentExcerpt } from "@common/language-server/document-excerpt";
+import { fileUriOf } from "@common/language-server/file-uri";
+import { markedHtml } from "@common/modules/markdown-editor/util/copied-html";
+import { markParts, type Part } from "@common/util/marked-parts";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { writeDefaults } from "source/app/service-providers/commands/exporter";
 import {
   leadingFilters,
   syntaxFiltersOf,
 } from "source/app/service-providers/commands/exporter/resolve-export";
+import { fragmentSources } from "source/workspace-service/fragment-sources";
+import { documentExcerpt } from "source/workspace-service/language-server/document-excerpt";
+import { TextDocument } from "source/workspace-service/language-server/text-document";
+import { ReferenceTable } from "source/workspace-service/references/reference-table";
 import YAML from "yaml";
 
 const run = promisify(execFile);
 const PANDOC_DIRECTORY = path.join(homedir(), ".pandoc");
+const DOCUMENT = "/docs/a.md";
 const BASE = "file:///docs/";
 
 const TARGETS = `
@@ -125,6 +133,92 @@ Setext *two*
 Last.
 `;
 
+const WORKS = `@string{pub = {Press}}
+@book{noether, author = {Noether, Emmy}, title = {Ideals}, year = 1921, publisher = pub}
+@book{noether.b, author = {Noether, Emmy}, title = {Modules}, year = 1921, publisher = pub}
+@incollection{weil, author = {Weil, André}, title = {Sur}, crossref = {volume}}
+@collection{volume, editor = {Editor, Ed}, booktitle = {Volume}, title = {Volume}, year = 1950}
+@book{unused, author = {Nobody}, title = {Nothing}, year = 1900}
+`;
+
+/** Each block of this document has something from another one. */
+const CONNECTED = `---
+title: T
+link-citations: true
+---
+
+\\newcommand{\\own}{\\mathfrak o}
+
+# The start of it {#sec:start}
+
+A first note^[As @noether says.] and a second.[^k]
+
+## Below
+
+$$ \\own^2 $$ {#eq:own}
+
+![A picture](a.png){#fig:a}
+
+See [the link][place], [place], [The start of it] and @sec:start; also [a link][The end].
+
+Both of @noether.b and [@noether, p. 3; @weil].
+
+::: {.theorem #thm:a}
+Let $\\own$ be as in @eq:own.
+:::
+
+(@) One example.
+
+(@good) Another example.
+
+Between them, as (@good) and (@late) show.
+
+(@) One more.
+
+(@late) The last one.
+
+::: {.lemma #lem:b}
+By @thm:a and @thm:later.
+:::
+
+# The end
+
+$$ \\own $$ {#eq:late}
+
+## Of all
+
+See [@eq:own; @eq:late] and [@fig:a; @fig:b], and another note.[^later]
+
+![Another picture](b.png){#fig:b}
+
+::: {.theorem #thm:later}
+It is so.[^k2]
+:::
+
+Term
+
+: Its definition, with $\\own$.
+
+| a |
+|---|
+| [place] |
+
+: A caption {#tbl:t}
+
+[place]: https://example.org "The place"
+
+[^k]: A *note* with @weil.
+
+    Its second paragraph.
+
+[^later]: See [place].
+
+[^k2]: Short.
+
+::: {#refs}
+:::
+`;
+
 describe("The HTML of a part of a document", function () {
   this.timeout(120_000);
   let directory: string;
@@ -135,6 +229,7 @@ describe("The HTML of a part of a document", function () {
 
   before(async function () {
     directory = await mkdtemp(path.join(tmpdir(), "zettlr-copied-html-"));
+    await writeFile(path.join(directory, "works.bib"), WORKS);
   });
 
   after(async function () {
@@ -142,7 +237,10 @@ describe("The HTML of a part of a document", function () {
   });
 
   /** The HTML of a text, as a fragment of the HTML export. */
-  async function exported(text: string): Promise<string> {
+  async function exported({
+    text,
+    numbering,
+  }: Pick<DocumentExcerpt, "text" | "numbering">): Promise<string> {
     const folder = await mkdtemp(path.join(directory, `${runs++}-`));
     const input = path.join(folder, "input.md");
     const output = path.join(folder, "output.html");
@@ -162,20 +260,40 @@ describe("The HTML of a part of a document", function () {
         zkn: { linkFormat: "link|title" },
       },
       leadingFilters(syntaxFiltersOf("markdown", PANDOC_DIRECTORY), []),
-      [],
+      [path.join(directory, "works.bib")],
       folder,
       { mathJaxDirectory: folder, pandocDirectory: PANDOC_DIRECTORY },
       folder,
       {},
-      true,
+      {
+        numbering,
+        sourcesOf: async (files) =>
+          await fragmentSources({ text, ...files }, path.dirname(PANDOC_DIRECTORY)),
+      },
     );
     await run("pandoc", ["--defaults", defaults], { cwd: folder });
     return await readFile(output, "utf8");
   }
 
-  /** The HTML that the selections between « and » give, without white space between elements. */
+  /** A document that is the only one of its workspace. */
+  function excerptOf(text: string, parts: readonly Part[]): DocumentExcerpt {
+    const document = TextDocument.create(fileUriOf(DOCUMENT), 0, text);
+    const table = new ReferenceTable();
+    table.setDocument(DOCUMENT, document.references("link|title"));
+    return documentExcerpt(document, parts, "link|title", table);
+  }
+
+  /** The HTML of parts of an exported text, without white space between elements. */
+  function partsOf(html: string, parts: DocumentExcerpt["parts"]): string | undefined {
+    return markedHtml(html, BASE, parts)
+      ?.replace(/\n+(?=<)|(?<=>)\n+/g, "")
+      .replace(/\n/g, " ")
+      .replaceAll("<p> ", "<p>");
+  }
+
+  /** The HTML that the selections between « and » give. */
   async function copied(document: string): Promise<string | undefined> {
-    const parts: Array<{ from: number; to: number }> = [];
+    const parts: Part[] = [];
     let text = "";
     for (const piece of document.split(/(?=[«»])/)) {
       if (piece.startsWith("«")) {
@@ -185,10 +303,8 @@ describe("The HTML of a part of a document", function () {
       }
       text += piece.replace(/[«»]/, "");
     }
-    const marked = markParts(text, parser.parse(text), parts);
-    return markedHtml(await exported(marked.text), BASE, marked.parts)
-      ?.replace(/\n+(?=<)|(?<=>)\n+/g, "")
-      .replace(/\n/g, " ");
+    const excerpt = excerptOf(text, parts);
+    return partsOf(await exported(excerpt), excerpt.parts);
   }
 
   const CASES: Array<[name: string, document: string, html: string | RegExp | undefined]> = [
@@ -209,6 +325,16 @@ describe("The HTML of a part of a document", function () {
         '<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">' +
         '<hr><ol><li id="fn2" value="2"><p>A <em>note</em>.<a href="#fnref2" class="footnote-back"' +
         ' role="doc-backlink">↩︎</a></p></li></ol></section>',
+    ],
+    [
+      "a mark without a note, which is text",
+      "Long ago.\n\n«A word.[^none]»",
+      "<p>A word.[^none]</p>",
+    ],
+    [
+      "a theorem with a note inside it",
+      "::: {.remark}\nIt «is so.[^n]»\n\n[^n]: A note.\n:::\n\nEnd.[^n]",
+      /^<p>is so\.<a href="#fn1".*<li id="fn1".*A note\./,
     ],
     ["the text of a note", "W.[^k]\n\n[^k]: A «note» here.", "note"],
     [
@@ -276,7 +402,32 @@ describe("The HTML of a part of a document", function () {
     });
   }
 
+  it("is the same whether Pandoc reads the whole document or what the part needs", async function () {
+    const tree = parser.parse(CONNECTED);
+    const blocks: Part[] = [];
+    for (let block = tree.topNode.firstChild; block !== null; block = block.nextSibling) {
+      blocks.push({ from: block.from, to: block.to });
+    }
+    const whole = excerptOf(CONNECTED, [{ from: 0, to: CONNECTED.length }]);
+    const queue = blocks.slice(1).entries();
+    const compare = async (): Promise<void> => {
+      for (const [, block] of queue) {
+        const marked = markParts(CONNECTED, tree, [block]);
+        const inWhole = await exported({ text: marked.text, numbering: whole.numbering });
+        const excerpt = excerptOf(CONNECTED, [block]);
+        assert.ok(excerpt.text.length < CONNECTED.length);
+        assert.equal(
+          partsOf(await exported(excerpt), excerpt.parts),
+          partsOf(inWhole, marked.parts),
+          CONNECTED.slice(block.from, block.to),
+        );
+      }
+    };
+    await Promise.all([compare(), compare(), compare(), compare()]);
+  });
+
   it("leaves the document as it is, wherever the marks stand", async function () {
+    const { numbering } = excerptOf(SAMPLE, [{ from: 0, to: SAMPLE.length }]);
     const tree = parser.parse(SAMPLE);
     const withoutMarks = (html: string): string =>
       html
@@ -286,7 +437,7 @@ describe("The HTML of a part of a document", function () {
         // The head of a theorem goes into its first paragraph, and a mark in
         // front of that paragraph is a block of its own.
         .replace(/(<span class="theorem-head">.*?<\/span>)<\/p><p>/g, "$1");
-    const whole = withoutMarks(await exported(SAMPLE));
+    const whole = withoutMarks(await exported({ text: SAMPLE, numbering }));
     const LENGTH = 9;
     await Promise.all(
       [0, 3, 6].map(async (first) => {
@@ -295,7 +446,7 @@ describe("The HTML of a part of a document", function () {
           parts.push({ from, to: from + LENGTH });
         }
         const marked = markParts(SAMPLE, tree, parts);
-        const html = await exported(marked.text);
+        const html = await exported({ text: marked.text, numbering });
         assert.equal(withoutMarks(html), whole);
         for (const [index, part] of marked.parts.entries()) {
           for (const [offset, side] of ["start", "end"].entries()) {
