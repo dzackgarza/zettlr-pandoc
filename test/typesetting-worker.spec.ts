@@ -6,12 +6,8 @@ import {
   type Typeset,
   texInput,
 } from "source/common/util/mathjax-typesetter";
-import {
-  initializeMathJax,
-  isTypeset,
-  mathJaxToHTML,
-  prepareEquation,
-} from "source/common/util/mathtex-to-html";
+import type { TypesetUrgency } from "source/common/util/typeset-protocol";
+import { TypesettingWorker } from "source/common/util/typesetting-worker";
 
 const MACROS = { RR: "\\mathbb{R}", set: ["\\left\\{ #1 \\right\\}", 1] as [string, number] };
 
@@ -25,6 +21,28 @@ const EQUATIONS = [
   "\\unknown{x} + \\text{a \\& b}",
 ];
 
+const FONT_URL = "http://localhost:3000/mathjax";
+
+/** What the worker typeset. */
+const typeset = new Map<string, string>();
+let worker: TypesettingWorker;
+
+/** Returns a function that says that nobody waits for the equation any more. */
+function askWorker(
+  equation: string,
+  display: MathJaxDisplay,
+  definitions: string,
+  urgency: TypesetUrgency,
+  done: () => void,
+): () => void {
+  return worker.typeset(
+    [display, definitions, equation].join("\0"),
+    { equation, display, definitions },
+    urgency,
+    done,
+  );
+}
+
 /** An equation as the worker typesets it, or undefined if it leaves it to the window. */
 async function typesetByWorker(
   equation: string,
@@ -32,11 +50,9 @@ async function typesetByWorker(
   definitions = "",
 ): Promise<string | undefined> {
   await new Promise<void>((resolve) => {
-    prepareEquation(equation, display, definitions, "page", resolve);
+    askWorker(equation, display, definitions, "page", resolve);
   });
-  return isTypeset(equation, display, definitions)
-    ? mathJaxToHTML(equation, display, definitions)
-    : undefined;
+  return typeset.get([display, definitions, equation].join("\0"));
 }
 
 /** The HTML as the page has it, which reads `0` and `0px` as one length. */
@@ -57,12 +73,15 @@ describe("Typesetting beside the window", function () {
   let typesetInWindow: Typeset;
 
   before(async function () {
-    await initializeMathJax(MACROS);
+    // A worker of its own: the window of the other specs has other macros.
+    worker = new TypesettingWorker(MACROS, FONT_URL, (key, html) => {
+      typeset.set(key, html);
+    });
     typesetInWindow = await createTypesetter(
       browserAdaptor(),
       document,
       texInput<HTMLElement, Text, Document>(MACROS),
-      "http://localhost:3000/mathjax",
+      FONT_URL,
     );
   });
 
@@ -98,12 +117,12 @@ describe("Typesetting beside the window", function () {
           resolve();
         }
       };
-      const end = prepareEquation("a_0", "inline", "", "ahead", done("dropped"));
+      const end = askWorker("a_0", "inline", "", "ahead", done("dropped"));
       for (const name of ["a_1", "a_2", "a_3"]) {
-        prepareEquation(name, "inline", "", "ahead", done(name));
+        askWorker(name, "inline", "", "ahead", done(name));
       }
-      prepareEquation("a_4", "inline", "", "page", done("a_4"));
-      prepareEquation("a_3", "inline", "", "page", done("a_3, for the page"));
+      askWorker("a_4", "inline", "", "page", done("a_4"));
+      askWorker("a_3", "inline", "", "page", done("a_3, for the page"));
       end();
     });
     assert.deepEqual([...order].sort(), ["a_1", "a_3", "a_3, for the page", "a_4"]);
