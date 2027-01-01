@@ -3,6 +3,7 @@ import { setDiagnostics } from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
+import { initializeMathJax } from "@common/util/mathtex-to-html";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import type { TikzRenderRequest } from "@dzack/pandoc-editor/tikz/types";
 import { documentTexCommands } from "@dzack/pandoc-editor/util/document-tex-commands";
@@ -854,6 +855,108 @@ describe("TikZ editor widgets (issue #14)", function () {
       invocations.map((call) => call.payload.source),
       [source],
     );
+  });
+
+  it("draws every picture of a LaTeX figure with its caption and label", async function () {
+    await initializeMathJax({});
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/figure.svg",
+      texFontSizePt: 10,
+    };
+    const scaled = "\\scalebox{0.5}{" + RAW_BLOCK + "}";
+    const figure = [
+      "\\begin{figure}[H]",
+      "\\centering",
+      "\\begin{subfigure}{0.4\\textwidth}",
+      RAW_BLOCK,
+      "\\caption{First \\emph{map}}",
+      "\\end{subfigure}",
+      scaled,
+      "\\includegraphics[width=3cm]{plot.png}",
+      "\\caption{Two \\textbf{maps}}",
+      "\\label{fig:maps}",
+      "\\end{figure}",
+    ].join("\n");
+    const doc = `Before.\n\n${figure}\n\nAfter.\n`;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [markdownParser(), configField, renderTikzFigures],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    assert.ok(forceParsing(view, doc.length, 5000));
+    await waitFor(
+      () => view.dom.querySelectorAll(".latex-figure .tikz-figure svg").length === 2,
+      "both pictures of the figure",
+    );
+    assert.deepEqual(
+      invocations.map(({ payload }) => [payload.kind, payload.source]),
+      [
+        ["raw", RAW_BLOCK],
+        // A box around the picture goes into a picture of its own.
+        ["fence", `\\begin{tikzpicture}\\pgftext{${scaled}}\\end{tikzpicture}`],
+      ],
+    );
+    assert.deepEqual(
+      [...view.dom.querySelectorAll(".latex-figure-caption")].map(({ textContent }) => textContent),
+      ["First map", "Two maps fig:maps"],
+    );
+    const image = view.dom.querySelector<HTMLImageElement>(".latex-figure img");
+    assert.ok(image !== null);
+    assert.equal(image.style.width, "3cm");
+    assert.match(image.src, /plot\.png/u);
+
+    // A press on a part puts the caret in the source of that part.
+    image.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    const { empty, head } = view.state.selection.main;
+    const from = doc.indexOf("\\includegraphics");
+    assert.ok(empty && head > from && head < doc.indexOf("\\caption{Two"));
+    assert.equal(view.dom.querySelector(".latex-figure"), null);
+    // The preview beside the text follows the picture with the caret.
+    const inSecond = doc.indexOf(scaled) + 20;
+    view.dispatch({ selection: { anchor: inSecond } });
+    const active = activeTikzBlock(view.state);
+    assert.ok(active !== null);
+    assert.equal(doc.slice(active.sourceFrom, active.sourceTo), scaled);
+    assert.ok(active.authored !== null);
+    assert.equal(doc.slice(active.authored.from, active.authored.to), RAW_BLOCK);
+  });
+
+  it("does not draw the pictures of a figure again after a change elsewhere", async function () {
+    respond = {
+      ok: true,
+      html: FIGURE_HTML,
+      svg: SVG_OK,
+      svgPath: "/cache/figure.svg",
+      texFontSizePt: 10,
+    };
+    const doc = `Before.\n\n\\begin{figure}\n${RAW_BLOCK}\n\\caption{Old}\n\\end{figure}\n\nAfter.\n`;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [markdownParser(), configField, renderTikzFigures],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    assert.ok(forceParsing(view, doc.length, 5000));
+    await waitFor(() => view.dom.querySelector(".tikz-rendered") !== null, "the picture");
+    const drawn = view.dom.querySelector(".latex-figure-block");
+    view.dispatch({ changes: { from: 3, insert: "letters" } });
+    assert.equal(view.dom.querySelector(".latex-figure-block"), drawn);
+    const old = view.state.doc.toString().indexOf("Old");
+    view.dispatch({ changes: { from: old, to: old + 3, insert: "New" } });
+    assert.equal(view.dom.querySelector(".latex-figure-caption")?.textContent, "New");
+    assert.ok(
+      view.dom.querySelector(".tikz-rendered") !== null,
+      "the known picture is there at once",
+    );
+    assert.equal(invocations.length, 1);
   });
 
   it("gives a figure the commands of the document, and draws it again when they change", async function () {

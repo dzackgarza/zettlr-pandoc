@@ -1,12 +1,7 @@
 import { markdownToAST } from "../markdown-utils/index";
 import { type ASTNode, childNodes } from "../markdown-utils/markdown-ast/index";
 import { TexCommands, texDefinitionsIn } from "../util/tex-commands";
-import {
-  contiguousSourceLineRanges,
-  rawTikzEnvironment,
-  rawTikzInput,
-  type TikzSourceBlock,
-} from "./source-block";
+import { contiguousSourceLineRanges, rawTikzBlocks, type TikzSourceBlock } from "./source-block";
 
 export function tikzLanguageForFenceInfo(infoText: string): "tikz" | "tikzcd" | null {
   const trimmed = infoText.trim();
@@ -59,6 +54,7 @@ export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] 
         sourceLineRanges: contiguousSourceLineRanges(node.source, sourceFrom),
         kind: "fence",
         language,
+        authored: { from: sourceFrom, to: sourceFrom + node.source.length, language },
         definitions: texCommands.usedBy(node.source),
       });
       return;
@@ -70,27 +66,14 @@ export function tikzSourceBlocksInMarkdown(markdown: string): TikzSourceBlock[] 
     }
 
     if (node.type === "RawBlock") {
-      const environment = rawTikzEnvironment(node.source);
-      const inputPath = rawTikzInput(node.source);
-      if (environment === null && inputPath === null) {
-        texCommands.add(texDefinitionsIn(node.source));
-        return;
-      }
-      blocks.push({
-        from: node.from,
-        to: node.to,
-        sourceFrom: node.from,
-        sourceTo: node.to,
-        source: node.source,
-        sourceLineRanges: node.sourceLineRanges,
-        kind: "raw",
-        language:
-          environment === "tikzcd" || inputPath?.endsWith(".tikzcd") === true ? "tikzcd" : "tikz",
-        definitions:
-          inputPath === null
-            ? texCommands.usedBy(node.source)
-            : texCommands.before(texCommands.size),
+      const found = rawTikzBlocks(node, {
+        usedBy: (source) => texCommands.usedBy(source),
+        all: () => texCommands.before(texCommands.size),
       });
+      if (found.length === 0) {
+        texCommands.add(texDefinitionsIn(node.source));
+      }
+      blocks.push(...found);
       return;
     }
   });

@@ -19,8 +19,8 @@ import type { EditorState } from "@codemirror/state";
 import { syntaxTree } from "@dzack/pandoc-editor/language";
 import {
   contiguousSourceLineRanges,
-  rawTikzEnvironment,
-  rawTikzInput,
+  type RawTexBlock,
+  rawTikzBlocks,
   type TikzSourceBlock,
 } from "@dzack/pandoc-editor/tikz/source-block";
 import {
@@ -35,39 +35,30 @@ import {
 import { revealingSelection } from "@dzack/pandoc-editor/util/revealing-selection";
 import type { SyntaxNodeRef } from "@lezer/common";
 
+/** The text of a raw TeX block without the marks of a quote or a list around it. */
+export function rawTexBlockOf(state: EditorState, node: SyntaxNodeRef): RawTexBlock {
+  const read = (from: number, to: number): string => state.sliceDoc(from, to);
+  return {
+    from: node.from,
+    to: node.to,
+    source: rawBlockSourceFromNode(node.node, read),
+    sourceLineRanges: rawBlockLineRangesFromNode(node.node, read),
+  };
+}
+
 /**
- * Converts one Markdown syntax node into the TikZ source it represents.
- * Undefined means that node is not one of the supported figure forms.
+ * The TikZ sources that one Markdown syntax node represents. A LaTeX figure can
+ * hold several; a node that is none of the supported forms has none.
  */
-export function tikzBlockForNode(
-  state: EditorState,
-  node: SyntaxNodeRef,
-): TikzSourceBlock | undefined {
+export function tikzBlocksForNode(state: EditorState, node: SyntaxNodeRef): TikzSourceBlock[] {
   if (node.type.name === "RawBlock") {
-    const source = rawBlockSourceFromNode(node.node, (from, to) => state.sliceDoc(from, to));
-    const environment = rawTikzEnvironment(source);
-    const inputPath = rawTikzInput(source);
-    if (environment !== null || inputPath !== null) {
-      const commands = texCommandsAt(state, node.from);
-      return {
-        from: node.from,
-        to: node.to,
-        sourceFrom: node.from,
-        sourceTo: node.to,
-        source,
-        sourceLineRanges: rawBlockLineRangesFromNode(node.node, (from, to) =>
-          state.sliceDoc(from, to),
-        ),
-        kind: "raw",
-        language:
-          environment === "tikzcd" || inputPath?.endsWith(".tikzcd") === true ? "tikzcd" : "tikz",
-        definitions: inputPath === null ? commands.usedBy(source) : commands.all(),
-      };
-    }
-
-    return undefined;
+    return rawTikzBlocks(rawTexBlockOf(state, node), texCommandsAt(state, node.from));
   }
+  const block = fencedTikzBlock(state, node);
+  return block === undefined ? [] : [block];
+}
 
+function fencedTikzBlock(state: EditorState, node: SyntaxNodeRef): TikzSourceBlock | undefined {
   if (node.type.name !== "FencedCode") {
     return undefined;
   }
@@ -95,6 +86,7 @@ export function tikzBlockForNode(
     sourceLineRanges: contiguousSourceLineRanges(source, body.from),
     kind: "fence",
     language,
+    authored: { from: body.from, to: body.to, language },
     definitions: texCommandsAt(state, node.from).usedBy(source),
   };
 }
@@ -124,16 +116,10 @@ export function activeTikzBlock(state: EditorState): TikzSourceBlock | null {
     node = node.parent;
   }
 
-  const block = tikzBlockForNode(state, node);
-  if (
-    block === undefined ||
-    selection.to < block.from ||
-    selection.from > block.to ||
-    !usesOwnedTikzTemplate(block)
-  ) {
-    return null;
-  }
-  return block;
+  const block = tikzBlocksForNode(state, node).find(
+    ({ from, to }) => selection.to >= from && selection.from <= to,
+  );
+  return block !== undefined && usesOwnedTikzTemplate(block) ? block : null;
 }
 
 /**
@@ -155,8 +141,10 @@ export function tikzBlockAt(state: EditorState, pos: number): TikzSourceBlock | 
     ) {
       node = node.parent;
     }
-    const block = tikzBlockForNode(state, node);
-    if (block !== undefined && bounded >= block.sourceFrom && bounded <= block.sourceTo) {
+    const block = tikzBlocksForNode(state, node).find(
+      ({ sourceFrom, sourceTo }) => bounded >= sourceFrom && bounded <= sourceTo,
+    );
+    if (block !== undefined) {
       return block;
     }
   }

@@ -108,6 +108,14 @@ const DECLARER_RE = new RegExp(
   "gu",
 );
 
+/** The position after the definition that begins at `from`, if one does. */
+export function texDefinitionEnd(source: string, from: number): number | undefined {
+  const declarer = new RegExp(DECLARER_RE.source, "uy");
+  declarer.lastIndex = from;
+  const match = declarer.exec(source);
+  return match === null ? undefined : definitionEnd(source, match[1], declarer.lastIndex);
+}
+
 /** The definitions in a piece of raw TeX, and the TeX that defines nothing. */
 interface ReadTex {
   definitions: TexDefinition[];

@@ -126,7 +126,6 @@ async function mount(): Promise<void> {
     preview.setTarget({
       ...block,
       docPath: "",
-      authoredSource: view.state.sliceDoc(block.sourceFrom, block.sourceTo),
     });
     createApp(TikzPreviewPane, {
       preview,

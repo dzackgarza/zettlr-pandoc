@@ -34,8 +34,6 @@ export interface TikzLivePreviewTarget extends TikzSourceBlock {
    */
   block: string;
   docPath: string;
-  /** Exact Markdown bytes spanning the semantic source, including container prefixes. */
-  authoredSource: string;
 }
 
 export type TikzRenderSuccess = Extract<TikzRenderResult, { ok: true }>;

@@ -185,7 +185,6 @@ import type { ReferenceRenameRejection } from "@dzack/pandoc-editor/references/c
 import type { DocumentLocation, SourceRange } from "@dzack/pandoc-editor/references/types";
 import type { WorkspaceEditDocumentPreview } from "@dzack/pandoc-editor/references/workspace-edit-preview";
 import { renderingConfiguration } from "@dzack/pandoc-editor/settings";
-import { tikzBlockHasContiguousSource } from "@dzack/pandoc-editor/tikz/source-block";
 import type { AnnotationSet } from "@dzack/pandoc-editor/types/annotation-domain";
 import { drawAfterText } from "@dzack/pandoc-editor/util/draw-after-text";
 import { hasMarkdownExt } from "@dzack/pandoc-editor/util/file-extension";
@@ -367,14 +366,13 @@ const tikzPreviewHost: TikzPreviewHost = {
 
 function editActiveTikzExternally(): void {
   const document = shownDocument.value;
-  const block = document === null ? null : activeTikz(document.editor.state);
-  if (block === null || document === null) {
+  const diagram =
+    document === null ? null : (activeTikz(document.editor.state)?.authored ?? null);
+  if (diagram === null || document === null) {
     return;
   }
   editTikzInVisualEditor(document.editor, {
-    from: block.sourceFrom,
-    to: block.sourceTo,
-    language: block.language,
+    ...diagram,
     docPath: document.path,
   }).catch((error: unknown) => {
     reportError("Could not open Visual TikZ Editor", error);
@@ -807,19 +805,13 @@ const snippets = computed(() => windowStateStore.snippets);
 const quickTex = computed(() => windowStateStore.quickTex);
 const phraseCompletions = computed(() => windowStateStore.phraseCompletions);
 const isMarkdown = computed(() => activePath.value !== null && hasMarkdownExt(activePath.value));
-const tikzPreviewEditable = computed(
-  () => activeTikzSource.value !== null && tikzBlockHasContiguousSource(activeTikzSource.value),
-);
+const tikzPreviewEditable = computed(() => (activeTikzSource.value?.authored ?? null) !== null);
 const tikzPreviewTarget = computed<TikzLivePreviewTarget | null>(() =>
   activeTikzSource.value === null || shownDocument.value === null
     ? null
     : {
         ...activeTikzSource.value,
         docPath: shownDocument.value.path,
-        authoredSource: shownDocument.value.editor.state.sliceDoc(
-          activeTikzSource.value.sourceFrom,
-          activeTikzSource.value.sourceTo,
-        ),
       },
 );
 watch(tikzPreviewTarget, (target) => {

@@ -35,7 +35,8 @@ function sourceOf(state: EditorState, node: SyntaxNodeRef): string {
   return rawBlockSourceFromNode(node.node, (from, to) => state.sliceDoc(from, to));
 }
 
-function drawInlines(
+/** Puts a text of LaTeX into an element of the page. */
+export function drawInlines(
   parent: HTMLElement,
   inlines: readonly LatexInline[],
   host: EditorHost,

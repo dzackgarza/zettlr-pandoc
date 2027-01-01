@@ -33,10 +33,10 @@ function target(source: string, from = 10, block = "figure"): TikzLivePreviewTar
     sourceFrom: from,
     sourceTo: from + source.length,
     source,
-    authoredSource: source,
     sourceLineRanges: contiguousSourceLineRanges(source, from),
     kind: "raw",
     language: "tikzcd",
+    authored: { from, to: from + source.length, language: "tikzcd" },
     docPath: "/notes/diagram.md",
   };
 }

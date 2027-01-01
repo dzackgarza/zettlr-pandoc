@@ -2,7 +2,7 @@
  * @ignore
  * BEGIN HEADER
  *
- * Contains:        latexListOf
+ * Contains:        latexListOf, latexInlinesOf
  * CVM-Role:        Utility
  * Maintainer:      D. Zack Garza
  * License:         GNU GPL v3
@@ -10,7 +10,8 @@
  * Description:     Reads a LaTeX `itemize`, `enumerate` or `description`
  *                  environment. A list with a command that the reader does not
  *                  know has no reading, so that a preview never leaves out
- *                  something that the author wrote.
+ *                  something that the author wrote. The text of a figure is
+ *                  always read, and such a command is shown as it is written.
  *
  * END HEADER
  */
@@ -146,7 +147,11 @@ function characters(text: string): string {
 class Reader {
   private at = 0;
 
-  constructor(private readonly source: string) {}
+  constructor(
+    private readonly source: string,
+    /** Whether a command that the reader does not know is text. */
+    private readonly literal = false,
+  ) {}
 
   /** The items up to the end of the list whose `\begin{…}` was read. */
   list(environment: LatexList["environment"]): LatexList {
@@ -163,7 +168,7 @@ class Reader {
         throw new UnknownLatex(this.source.slice(this.at, this.at + 20));
       }
       this.at = item.lastIndex;
-      const label = this.source[this.at] === "[" ? new Reader(this.group()).inlines() : undefined;
+      const label = this.source[this.at] === "[" ? this.inGroup() : undefined;
       this.space();
       items.push({ ...(label === undefined ? {} : { label }), content: this.inlines() });
     }
@@ -205,11 +210,11 @@ class Reader {
         continue;
       }
       if (char === "{") {
-        add({ kind: "style", element: "span", content: new Reader(this.group()).inlines() });
+        add({ kind: "style", element: "span", content: this.inGroup() });
         continue;
       }
       if (char !== "\\") {
-        if ("}#&^_".includes(char)) {
+        if (!this.literal && "}#&^_".includes(char)) {
           throw new UnknownLatex(rest);
         }
         text += char;
@@ -227,6 +232,9 @@ class Reader {
         } else if (symbol !== undefined && "%&_#$ {}".includes(symbol)) {
           this.at += 2;
           text += symbol;
+        } else if (this.literal) {
+          this.at += 2;
+          text += rest.slice(0, 2);
         } else {
           throw new UnknownLatex(rest);
         }
@@ -245,9 +253,13 @@ class Reader {
       } else {
         const element = STYLES[name];
         if (element === undefined || this.source[this.at] !== "{") {
+          if (this.literal) {
+            text += `\\${name}${this.arguments()}`;
+            continue;
+          }
           throw new UnknownLatex(rest);
         }
-        add({ kind: "style", element, content: new Reader(this.group()).inlines() });
+        add({ kind: "style", element, content: this.inGroup() });
       }
     }
     flush();
@@ -295,6 +307,19 @@ class Reader {
     return content;
   }
 
+  private inGroup(): LatexInline[] {
+    return new Reader(this.group(), this.literal).inlines();
+  }
+
+  /** The groups after a command, as they are written. */
+  private arguments(): string {
+    const from = this.at;
+    while (this.source[this.at] === "{" || this.source[this.at] === "[") {
+      this.group();
+    }
+    return this.source.slice(from, this.at);
+  }
+
   private space(): void {
     while (this.at < this.source.length && /\s/u.test(this.source[this.at])) {
       this.at++;
@@ -328,4 +353,22 @@ export function latexListOf(source: string): LatexList | undefined {
     }
     throw error;
   }
+}
+
+/** The text of a caption or beside a picture, in which nothing is left out. */
+export function latexInlinesOf(source: string): LatexInline[] {
+  for (const literal of [false, true]) {
+    try {
+      const reader = new Reader(source.trim(), literal);
+      const inlines = reader.inlines();
+      if (reader.done) {
+        return inlines;
+      }
+    } catch (error) {
+      if (!(error instanceof UnknownLatex)) {
+        throw error;
+      }
+    }
+  }
+  return [{ kind: "text", text: source.trim() }];
 }
