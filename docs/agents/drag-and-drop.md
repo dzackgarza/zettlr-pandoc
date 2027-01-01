@@ -13,7 +13,9 @@
   acts on `currentTarget`.
 - **The system takes over a drag that left the window.** A drag of the browser
   carries no file to another program, so `file-manager/util/drag-out.ts` asks the
-  main process for `webContents.startDrag`. A drag that ends over a place that
+  main process for `webContents.startDrag`. On Linux with X11, Chromium ignores
+  that call while the drag of the browser goes on, so there another program gets
+  no file, as in Zettlr. A drag that ends over a place that
   takes no drop, or by Escape, gives the same `dragleave` as one that leaves the
   window; its `dragend` comes before the answer to the second of two echoes from
   the main process, and then no second drag begins. The position of the events
