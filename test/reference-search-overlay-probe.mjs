@@ -178,6 +178,23 @@ if (keyedMountReport.componentAvailable === true) {
   screenshots.push("reference-search-overlay-citing-jump-closed.png");
 }
 
+// ——— Files are still being read: the answer grows with them.
+await view.open("reference-search-overlay.html", PAGE);
+await page.evaluate(() => window.referenceSearchProbeMountReading());
+await focusWindow();
+const show = async (content, last) =>
+  await page.evaluate((args) => window.referenceSearchProbeRead(args.documents, args.last), {
+    documents: content.map((text, index) => ({ path: `/w/${index}.md`, content: text })),
+    last,
+  });
+const block = (key) => `::: {.theorem #thm:${key}}\nIt holds.\n:::\n`;
+const reading = [await show([], false), await show([block("first"), block("second")], false)];
+await page.keyboard.press("ArrowDown");
+reading.push(await show([block("first"), block("second"), block("third")], false));
+reading.push(await show([block("first"), block("second"), block("third")], true));
+await page.keyboard.type("zzz");
+reading.push(await show([], true));
+
 process.stdout.write(
   `${JSON.stringify({
     componentAvailable: mountReport.componentAvailable === true,
@@ -188,6 +205,7 @@ process.stdout.write(
     jumpIntents,
     initialState,
     openHelpCount,
+    reading,
     searchContext,
     keyed: {
       componentAvailable: keyedMountReport.componentAvailable === true,

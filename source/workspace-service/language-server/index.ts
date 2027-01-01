@@ -51,6 +51,8 @@ import {
   DocumentDiagnosticReportKind,
   ErrorCodes,
   type InitializeResult,
+  type PartialResultParams,
+  ProgressType,
   ResponseError,
   type TextDocumentIdentifier,
   TextDocumentSyncKind,
@@ -69,6 +71,8 @@ import type { CitationReadings } from "../references/pandoc-citations";
 import type { ReferenceRename } from "../references/reference-rename";
 import type { ServiceConfig } from "../service-config";
 import type { WorkspaceTags } from "../tags";
+import type { WorkspaceIndex } from "../workspace-index";
+import { answerAsRead, type GrowingAnswer } from "../workspace-index/growing-answer";
 import { cancellable } from "./cancellable";
 import { citationCompletion, withWorks } from "./citation-completion";
 import { DocumentLinks } from "./document-links";
@@ -97,6 +101,7 @@ const CAPABILITIES: InitializeResult = {
 /** The owners that the server reads its answers from. */
 export interface LanguageServerSources {
   main: Pick<MainProcess, "error" | "startTask">;
+  index: Pick<WorkspaceIndex, "isReading" | "whileReading">;
   texts: DocumentTexts;
   config: Pick<ServiceConfig, "get" | "on">;
   links: Pick<WorkspaceLinks, "resolve" | "onNamesChanged" | "linkTargets">;
@@ -110,6 +115,8 @@ export interface LanguageServerSources {
     | "occurrencesOf"
     | "projectStatus"
     | "searchDefinitions"
+    | "extendDefinitions"
+    | "extendOccurrences"
     | "sites"
     | "snapshots"
     | "insertionAffordance"
@@ -189,6 +196,7 @@ export class LanguageServer {
   connect(end: PortEnd): void {
     const {
       main,
+      index,
       texts,
       config,
       links,
@@ -317,15 +325,52 @@ export class LanguageServer {
             ),
           };
     });
-    connection.onRequest(SearchDefinitionsRequest, ({ textDocument, ...query }) =>
-      references.searchDefinitions(
-        query,
-        textDocument === undefined ? undefined : pathOfFileUri(textDocument.uri),
-      ),
+    // While the index reads the workspace, a question about all of it gets what
+    // is found so far as partial results, each in place of the one before.
+    const answerInParts = async <T>(
+      answer: GrowingAnswer<T>,
+      { partialResultToken }: PartialResultParams,
+      token: CancellationToken,
+    ): Promise<T> =>
+      await cancellable(
+        { token, gone: gone.signal },
+        async (signal) =>
+          await answerAsRead(index, answer, {
+            signal,
+            sendProgress: (part) => {
+              if (partialResultToken !== undefined) {
+                void connection.sendProgress(new ProgressType<unknown>(), partialResultToken, part);
+              }
+            },
+          }),
+      );
+    connection.onRequest(
+      SearchDefinitionsRequest,
+      async ({ textDocument, query, ...partial }, token) => {
+        const citingPath = textDocument === undefined ? undefined : pathOfFileUri(textDocument.uri);
+        return await answerInParts(
+          {
+            whole: () => references.searchDefinitions(query, citingPath),
+            extended: (answer, paths) =>
+              references.extendDefinitions(query, citingPath, answer, paths),
+          },
+          partial,
+          token,
+        );
+      },
     );
     connection.onRequest(DefinedLabelsRequest, () => [...references.sites.keys()]);
-    connection.onRequest(ReferenceOccurrencesRequest, ({ label }) =>
-      references.occurrencesOf(label),
+    connection.onRequest(
+      ReferenceOccurrencesRequest,
+      async ({ label, ...partial }, token) =>
+        await answerInParts(
+          {
+            whole: () => references.occurrencesOf(label),
+            extended: (answer, paths) => references.extendOccurrences(label, answer, paths),
+          },
+          partial,
+          token,
+        ),
     );
     connection.onRequest(RenameReferenceRequest, async ({ oldKey, newKey }) =>
       rename.preview(oldKey, newKey).catch((failure: Error) => {

@@ -327,10 +327,40 @@ export class ReferenceTable {
     this.definitionSearch ??= new DefinitionSearch(
       [...this.snapshots.values()].flatMap(({ definitions }) => definitions),
     );
-    const found =
-      matches === "label"
-        ? this.definitionSearch.byLabel(text)
-        : this.definitionSearch.byBlock(text);
+    return this.rankDefinitions(this.definitionSearch, { text, matches, limit }, citingPath);
+  }
+
+  /**
+   * The answer of `searchDefinitions` with the definitions that the documents
+   * at `paths` have now, or undefined when it is the same. A definition comes
+   * before another whatever the others are, so the best matches are among the
+   * best so far and these.
+   */
+  extendDefinitions(
+    query: DefinitionQuery,
+    citingPath: string | undefined,
+    { definitions, total }: DefinitionMatches,
+    paths: ReadonlySet<string>,
+  ): DefinitionMatches | undefined {
+    const others = definitions
+      .map(({ definition }) => definition)
+      .filter(({ documentPath }) => !paths.has(documentPath));
+    const search = new DefinitionSearch([
+      ...others,
+      ...[...paths].flatMap((documentPath) => this.snapshots.get(documentPath)?.definitions ?? []),
+    ]);
+    const found = this.rankDefinitions(search, query, citingPath);
+    return others.length === definitions.length && found.total === others.length
+      ? undefined
+      : { definitions: found.definitions, total: total - definitions.length + found.total };
+  }
+
+  private rankDefinitions(
+    search: DefinitionSearch,
+    { text, matches, limit }: DefinitionQuery,
+    citingPath: string | undefined,
+  ): DefinitionMatches {
+    const found = matches === "label" ? search.byLabel(text) : search.byBlock(text);
     const statuses = new Map<string, ProjectReferenceStatus>();
     const statusOf = (documentPath: string): ProjectReferenceStatus | undefined => {
       if (citingPath !== undefined && !statuses.has(documentPath)) {
@@ -356,6 +386,25 @@ export class ReferenceTable {
       : [...this.snapshots.values()]
           .filter(({ documentPath }) => documents.has(documentPath))
           .flatMap(({ occurrences }) => occurrences.filter(({ key }) => key === label));
+  }
+
+  /**
+   * The answer of `occurrencesOf` with the references that the documents at
+   * `paths` have now, or undefined when it is the same.
+   */
+  extendOccurrences(
+    label: string,
+    occurrences: ReferenceOccurrence[],
+    paths: ReadonlySet<string>,
+  ): ReferenceOccurrence[] | undefined {
+    const others = occurrences.filter(({ documentPath }) => !paths.has(documentPath));
+    const added = this.citationsOf(label)
+      .filter(([documentPath]) => paths.has(documentPath))
+      .flatMap(([documentPath]) => this.snapshots.get(documentPath)?.occurrences ?? [])
+      .filter(({ key }) => key === label);
+    return others.length === occurrences.length && added.length === 0
+      ? undefined
+      : [...others, ...added];
   }
 
   /**

@@ -112,7 +112,9 @@
   (`zettlr/referenceDefinitions`: the launcher) and each use of a label
   (`zettlr/referenceOccurrences`: the badge) are requests of this repository
   too, because each answer has fields that a `Location` has no place for, such
-  as the status of the file in the Projects.
+  as the status of the file in the Projects. While the index reads files, the
+  last two send partial results, as `workspace/diagnostic` does
+  ([§31](workspace-service.md)).
 - **Pandoc reads the citations of a text in a process of its own.** The answer
   comes without them while a process runs, and the server tells the client when
   it ended. A later text ends a process whose citations it does not have. The

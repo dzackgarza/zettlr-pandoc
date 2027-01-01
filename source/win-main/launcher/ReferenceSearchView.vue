@@ -15,6 +15,7 @@
     <div
       class="launcher-query-row"
       v-on:keydown.enter.capture="holdEnter"
+      v-on:keydown.capture="noteMove"
     >
       <span class="launcher-breadcrumb">{{ breadcrumbLabel }}</span>
       <ComboboxInput
@@ -48,8 +49,8 @@
         <template v-if="mode === 'citing-locations'">
           <LauncherRow
             v-for="occurrence in citingLocations"
-            v-bind:key="`${occurrence.documentPath}:${occurrence.range.from}`"
-            v-bind:value="`${occurrence.documentPath}:${occurrence.range.from}`"
+            v-bind:key="occurrenceKey(occurrence)"
+            v-bind:value="occurrenceKey(occurrence)"
             v-bind:label="occurrence.clusterRaw"
             class="reference-row"
             v-bind:data-occurrence-path="occurrence.documentPath"
@@ -88,14 +89,14 @@
           <ComboboxEmpty class="launcher-empty">
             {{ emptyLabel }}
           </ComboboxEmpty>
-          <div
-            v-if="notice !== ''"
-            class="launcher-notice"
-            data-launcher-notice
-          >
-            {{ notice }}
-          </div>
         </template>
+        <div
+          v-if="notice !== ''"
+          class="launcher-notice"
+          data-launcher-notice
+        >
+          {{ notice }}
+        </div>
       </ComboboxViewport>
     </ComboboxContent>
     <div
@@ -183,6 +184,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { ReferenceJumpIntent } from "../component-contracts";
 import { useHeldEnter } from "./held-enter";
 import LauncherRow from "./LauncherRow.vue";
+import { useRowHighlight } from "./row-highlight";
 import { useTypedSearch } from "./typed-search";
 
 const props = withDefaults(
@@ -192,9 +194,15 @@ const props = withDefaults(
       text: string,
       matches: DefinitionQuery["matches"],
       signal: AbortSignal,
+      /** Takes the matches so far while files of the workspaces are being read. */
+      onPart: (part: DefinitionMatches) => void,
     ) => Promise<DefinitionMatches>;
     /** Asks for the references to a key, in document order. */
-    occurrencesOf: (key: string) => Promise<ReferenceOccurrence[]>;
+    occurrencesOf: (
+      key: string,
+      signal: AbortSignal,
+      onPart: (part: ReferenceOccurrence[]) => void,
+    ) => Promise<ReferenceOccurrence[]>;
     /** The relayed request: null keeps the plain definition search */
     initialRequest?: ReferenceSearchRequest;
     browse?: boolean;
@@ -212,14 +220,13 @@ const emit = defineEmits<{
   (e: "open-help"): void;
 }>();
 
-interface ComboboxHandle {
-  highlightFirstItem: () => void;
-}
-
-const combobox = ref<ComboboxHandle | null>(null);
+const combobox = ref<{ highlightFirstItem: () => void } | null>(null);
 const configStore = useConfigStore();
 const previewElement = ref<HTMLElement | null>(null);
-const highlightedKey = ref("");
+
+function occurrenceKey({ documentPath, range }: ReferenceOccurrence): string {
+  return `${documentPath}:${range.from}`;
+}
 
 function rowKey(definition: ReferenceDefinition): string {
   return `${definition.documentPath}:${definition.key}:${definition.range.from}`;
@@ -243,27 +250,50 @@ const breadcrumbLabel = computed(() =>
 
 const query = ref<string>(props.initialRequest?.key ?? "");
 
-const { answer: found, answering: searching } = useTypedSearch<DefinitionMatches>(
+const {
+  answer: found,
+  answering: searching,
+  reading: searchReads,
+} = useTypedSearch<DefinitionMatches>(
   () => (mode.value === "citing-locations" ? undefined : query.value),
-  async (text, signal) => await props.search(text, props.browse ? "block" : "label", signal),
+  async (text, signal, onPart) =>
+    await props.search(text, props.browse ? "block" : "label", signal, onPart),
   () => emit("back"),
 );
 
 /** The references to the queried key, in document order. */
-const { answer: uses, answering: findingUses } = useTypedSearch<ReferenceOccurrence[]>(
+const {
+  answer: uses,
+  answering: findingUses,
+  reading: usesRead,
+} = useTypedSearch<ReferenceOccurrence[]>(
   () => (mode.value === "citing-locations" ? query.value : undefined),
-  async (key) => await props.occurrencesOf(key),
+  async (key, signal, onPart) => await props.occurrencesOf(key, signal, onPart),
   () => emit("back"),
 );
 
 const answering = computed(() => searching.value || findingUses.value);
+/** Whether files are still being read, so that the rows can lack some. */
+const reading = computed(() => searchReads.value || usesRead.value);
 
 const matches = computed<ListedDefinition[]>(() => found.value?.found.definitions ?? []);
 const citingLocations = computed<ReferenceOccurrence[]>(() => uses.value?.found ?? []);
 
+const { highlightedKey, noteMove, highlightFirstRow } = useRowHighlight(
+  combobox,
+  () => query.value,
+  () =>
+    mode.value === "citing-locations"
+      ? citingLocations.value.map(occurrenceKey)
+      : matches.value.map(({ definition }) => rowKey(definition)),
+);
+
 const emptyLabel = computed(() => {
   if (answering.value) {
     return trans("Loading…");
+  }
+  if (reading.value) {
+    return trans("Files are still being read. Nothing matches so far.");
   }
   if (mode.value === "citing-locations") {
     return trans("No uses of this reference were found");
@@ -271,8 +301,13 @@ const emptyLabel = computed(() => {
   return props.browse ? trans("No matching document blocks") : trans("No matching references");
 });
 
-/** Says that more definitions match than the list shows. */
+/** Says that more definitions match than the list shows, or can match. */
 const notice = computed(() => {
+  if (reading.value) {
+    return matches.value.length + citingLocations.value.length === 0
+      ? ""
+      : trans("Files are still being read, so more can match.");
+  }
   const total = found.value?.found.total ?? 0;
   if (matches.value.length === total) {
     return "";
@@ -324,23 +359,6 @@ watch(
 );
 
 /**
- * Restarts the selection at the top match. reka-ui's listbox clears its
- * highlight on pointerleave, and Chromium fires pointerleave when a shrinking
- * list moves out from under a resting pointer, so this runs there too.
- */
-function highlightFirstRow(): void {
-  // No catch: the combobox is mounted with the rows, so a rejection here is
-  // a defect in this view rather than a condition to carry on from, and the
-  // window's recoverable-error boundary is where it belongs.
-  void nextTick().then(() => {
-    combobox.value?.highlightFirstItem();
-  });
-}
-
-// A new query re-ranks the rows.
-watch([matches, citingLocations], highlightFirstRow, { immediate: true });
-
-/**
  * Returns the row headline: `Type — title`, or just the type when nothing
  * was authored as a title. The type comes from the shared family-display
  * authority (referenceFamilyDisplayName), never from a label table local to
@@ -384,7 +402,12 @@ function emitOccurrenceJump(occurrence: ReferenceOccurrence): void {
 }
 
 const holdEnter = useHeldEnter(
-  () => answering.value,
+  {
+    nothingShown: () =>
+      answering.value ||
+      (reading.value && matches.value.length + citingLocations.value.length === 0),
+    answering: () => answering.value || reading.value,
+  },
   () => query.value,
   () => {
     if (mode.value === "citing-locations") {

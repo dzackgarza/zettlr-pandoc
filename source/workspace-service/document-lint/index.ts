@@ -98,6 +98,8 @@ export interface DocumentLintDependencies {
   references: LintInputSources["definitions"] & Pick<WorkspaceReferences, "onDefinitionsChanged">;
   /** Reads a Markdown file for the workspace index: a failure is in its `readError`. */
   readDocument: (documentPath: string) => Promise<IndexedMarkdownFile>;
+  /** Whether the index still reads files of the workspace. */
+  isReading: () => boolean;
   /** The owner of the TikZ figures. */
   figures: {
     check: (
@@ -221,6 +223,7 @@ export class DocumentLint implements ServiceProvider {
       figures: deps.figures,
       definitions: deps.references,
       links: deps.links,
+      isReading: deps.isReading,
       directories: deps.directories,
       changed: (names) => {
         this.inputsChanged(names);
@@ -390,8 +393,10 @@ export class DocumentLint implements ServiceProvider {
   }
 
   /**
-   * Call when the index has read the workspace. From the first time on, a
-   * label or a link that no document has is a missing one.
+   * Call when the index has read the workspace, also each time that it has read
+   * a folder that was opened later. Then a label or a link that no document has
+   * is a missing one, so the documents whose lint could not say that yet are
+   * looked at again.
    */
   workspaceIndexed(): void {
     void this.identified.then(() => {
@@ -411,7 +416,7 @@ export class DocumentLint implements ServiceProvider {
       }
     });
     this.ready.resolve();
-    this.look();
+    this.inputsChanged(["workspace"]);
     this.problemsChanged(null);
   }
 

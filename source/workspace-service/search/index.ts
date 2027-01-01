@@ -288,8 +288,7 @@ export class WorkspaceSearch implements ServiceProvider {
    * The edits of a replace of the given spans, or the document that is not
    * the text its matches were found in. The spans are replaced one by one
    * from the exact ones the view showed, so what changes is what was
-   * reported. Only Markdown documents take part: another open file is outside
-   * the contract of the document authority.
+   * reported. Only Markdown documents take part (`replaceable`).
    */
   private async planReplace(
     query: SearchQuery,

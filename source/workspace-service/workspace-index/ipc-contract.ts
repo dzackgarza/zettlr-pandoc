@@ -109,9 +109,14 @@ export type WorkspaceIndexIPCContract = {
     progress: PathMatches;
     response: PathMatches;
   };
-  /** The files that "Go to file" offers for the text typed so far. */
+  /**
+   * The files that "Go to file" offers for the text typed so far. While the
+   * workspaces are indexed the index sends the answer from the files that it
+   * has read, and each later one in place of the one before.
+   */
   "find-files": {
     request: { payload: FileQuery };
+    progress: FileMatches;
     response: FileMatches;
   };
   /** The listed Markdown and code files, of one directory when the request names it. */

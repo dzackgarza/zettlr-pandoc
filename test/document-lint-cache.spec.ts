@@ -39,6 +39,15 @@ function referenceRules(record: DocumentLintRecord): string[] {
     .filter((rule) => rule.startsWith("reference/"));
 }
 
+/** The labels and the links that the lint of `text` calls missing. */
+function missingTargets(text: string, { diagnostics }: DocumentLintRecord): string[] {
+  return diagnostics
+    .filter(({ rule }) =>
+      ["reference/missing-workspace-definition", "link/missing-wikilink-target"].includes(rule),
+    )
+    .map(({ from, to }) => text.slice(from, to));
+}
+
 describe("stored lint results", function () {
   this.timeout(120_000);
 
@@ -358,6 +367,27 @@ describe("stored lint results", function () {
     );
     deepEqual(referenceRules(await newResult(service, citingPath, undefinedLabel)), []);
     equal((await service.current(notePath)).lintedAt, unconcerned.lintedAt);
+  });
+
+  it("calls no label and no link missing while files of the workspace are still being read", async function () {
+    const citingPath = path.join(at.workspace, "citing.md");
+    const citing = "By @thm:late and @thm:nowhere, as in [[late]] and [[nowhere]].\n";
+    const missing = (record: DocumentLintRecord): string[] => missingTargets(citing, record);
+    await writeFile(citingPath, citing);
+    const service = await open([notePath]);
+    service.reading = true; // The author opened another folder.
+    await service.index(citingPath);
+    const unfinished = await service.current(citingPath);
+    deepEqual(missing(unfinished), []);
+
+    await service.write("late.md", "::: {.theorem #thm:late}\nIt holds.\n:::\n");
+    service.reading = false;
+    service.lint.workspaceIndexed();
+    await service.until(
+      citingPath,
+      ({ current, record }) => current && record !== undefined && missing(record).length > 0,
+    );
+    deepEqual(missing(await service.current(citingPath)), ["@thm:nowhere", "nowhere"]);
   });
 
   it("reports a reference to a block of another document whose ID has an unknown prefix", async function () {

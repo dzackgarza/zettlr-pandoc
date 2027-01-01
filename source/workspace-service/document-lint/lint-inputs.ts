@@ -99,6 +99,8 @@ export interface LintInputSources {
   >;
   /** The links of the workspace. */
   links: Pick<WorkspaceLinks, "flowmarkResolution" | "resolveText">;
+  /** Whether the index still reads files of the workspace. */
+  isReading: () => boolean;
   directories: Parameters<typeof documentBibliography>[0];
   /** Hears the names of the inputs whose value changed. */
   changed: (names: string[]) => void;
@@ -149,6 +151,13 @@ function named(name: string): { kind: string; subject: string } {
   return colon === -1
     ? { kind: name, subject: "" }
     : { kind: name.slice(0, colon), subject: name.slice(colon + 1) };
+}
+
+/** The resolutions without those that name nothing. */
+function found<T extends { status: string }>(resolutions: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(resolutions).filter(([, { status }]) => status !== "missing"),
+  );
 }
 
 async function contentHash(file: string): Promise<string> {
@@ -279,7 +288,7 @@ export class LintInputs {
    * the caller leaves its place, waits for `readBibliographies` and reads again.
    */
   async read(documentPath: string, text: string): Promise<LintReading | UnreadBibliographies> {
-    const { settings, definitions, links } = this.sources;
+    const { settings, definitions, links, isReading } = this.sources;
     const names = new Set(this.shared);
     const { mainLibrary } = settings();
     const ast = markdownToAST(text);
@@ -331,17 +340,26 @@ export class LintInputs {
     for (const label of [...labels, ...references.snapshot.unknownPrefixes]) {
       inputs.set(`reference:${label}`, definitions.definitionsDigest(label));
     }
-    if ([...labels].some((label) => references.resolutions[label].status === "missing")) {
-      inputs.set("labels", definitions.allDefinitionsDigest());
-    }
-    const resolutions = links.resolveText(text, documentPath);
-    for (const [target, resolution] of Object.entries(resolutions)) {
+    const wikilinks = links.resolveText(text, documentPath);
+    for (const [target, resolution] of Object.entries(wikilinks)) {
       inputs.set(`wikilink:${target}`, digest(resolution));
     }
-    return {
-      inputs,
-      options: { bibliographies, projectRoots, references, wikilinks: resolutions },
-    };
+    const missing = [...Object.values(references.resolutions), ...Object.values(wikilinks)].some(
+      ({ status }) => status === "missing",
+    );
+    if (missing) {
+      inputs.set("workspace", this.workspaceState());
+    }
+    const options = { bibliographies, projectRoots, references, wikilinks };
+    if (missing && isReading()) {
+      // What no file has so far can be in one that is not read yet, so Flowmark
+      // does not hear of it. The document is read again when the index is done.
+      options.references = { ...references, resolutions: found(references.resolutions) };
+      options.wikilinks = found(wikilinks);
+    } else if ([...labels].some((label) => references.resolutions[label].status === "missing")) {
+      inputs.set("labels", definitions.allDefinitionsDigest());
+    }
+    return { inputs, options };
   }
 
   /** Has Flowmark read the keys of these files. */
@@ -414,6 +432,10 @@ export class LintInputs {
     return await this.current("time-limit", "");
   }
 
+  private workspaceState(): string {
+    return this.sources.isReading() ? "reading" : "read";
+  }
+
   private current(name: string, documentPath: string): string | Promise<string> {
     const { kind, subject } = named(name);
     const { sources } = this;
@@ -441,6 +463,8 @@ export class LintInputs {
       }
       case "reference":
         return sources.definitions.definitionsDigest(subject);
+      case "workspace":
+        return this.workspaceState();
       case "labels":
         return sources.definitions.allDefinitionsDigest();
       case "wikilink":

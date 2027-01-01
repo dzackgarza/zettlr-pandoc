@@ -81,6 +81,7 @@ interface OverlayProbeResult {
   jumpIntents: JumpIntent[];
   initialState: OverlayProbeState;
   openHelpCount: number;
+  reading: Array<{ keys: string[]; highlighted: string | null; message: string }>;
   keyed: KeyedProbeResult;
   screenshots: string[];
 }
@@ -305,6 +306,26 @@ describe("Mod-P reference search overlay", function () {
         "clicking [data-open-help] must emit exactly one open-help event for App.vue to mount PandocQuickHelp",
       );
     });
+  });
+
+  it("says that files are still being read, and adds what they have, before it says that nothing matches", function () {
+    const unfinished = "Files are still being read, so more can match.";
+    assert.deepEqual(result.reading, [
+      {
+        keys: [],
+        highlighted: null,
+        message: "Files are still being read. Nothing matches so far.",
+      },
+      { keys: ["thm:first", "thm:second"], highlighted: "thm:first", message: unfinished },
+      // The author moved to the second row.
+      {
+        keys: ["thm:first", "thm:second", "thm:third"],
+        highlighted: "thm:second",
+        message: unfinished,
+      },
+      { keys: ["thm:first", "thm:second", "thm:third"], highlighted: "thm:second", message: "" },
+      { keys: [], highlighted: null, message: "No matching references" },
+    ]);
   });
 
   // ——— Reverse lookup (issue #1 Phase 8): the definition count badge

@@ -21,22 +21,24 @@ import { holdKeys, waitForWindow } from "@common/util/type-ahead";
 import { watch } from "vue";
 
 /**
- * Holds Enter while the rows do not answer the typed text yet. Escape gives the
- * held Enter up.
+ * Holds Enter while no row answers the typed text yet. Escape gives the held
+ * Enter up. An author who sees a row runs it at once. An Enter that came before
+ * any row means the best match, which only the last answer knows.
  *
- * @param   {Function}  answering  Whether the answer is on its way
+ * @param   {object}    answer     `nothingShown`: whether no row answers the text yet;
+ *                                 `answering`: whether the last answer is on its way
  * @param   {Function}  query      The typed text; a change of it drops a held Enter
  * @param   {Function}  runFirst   Runs the first row of the answer
  *
  * @return  {Function}             The listener of Enter, before the listener of the list
  */
 export function useHeldEnter(
-  answering: () => boolean,
+  { nothingShown, answering }: { nothingShown: () => boolean; answering: () => boolean },
   query: () => string,
   runFirst: () => void,
 ): (event: KeyboardEvent) => void {
   return (event) => {
-    if (!answering() || event.isComposing) {
+    if (!nothingShown() || event.isComposing) {
       return;
     }
     event.preventDefault();

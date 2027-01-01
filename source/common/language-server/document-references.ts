@@ -25,6 +25,7 @@ import type {
   SourceRange,
 } from "@dzack/pandoc-editor/references/types";
 import {
+  type PartialResultParams,
   type Range,
   RequestType,
   RequestType0,
@@ -107,7 +108,8 @@ export interface DefinitionQuery {
   limit: number;
 }
 
-export interface SearchDefinitionsParams extends DefinitionQuery {
+export interface SearchDefinitionsParams extends PartialResultParams {
+  query: DefinitionQuery;
   /** The document to which the Project status of each definition is. */
   textDocument?: TextDocumentIdentifier;
 }
@@ -134,7 +136,9 @@ export interface DefinitionMatches {
 /**
  * The definitions of the workspaces that match a typed text. The server finds
  * and ranks them, since it holds them: a workspace has thousands, and a list
- * shows a few.
+ * shows a few. While files of the workspaces are still being read, the partial
+ * results are the matches in those that are read, each one in place of the one
+ * before.
  */
 export const SearchDefinitionsRequest = new RequestType<
   SearchDefinitionsParams,
@@ -145,11 +149,14 @@ export const SearchDefinitionsRequest = new RequestType<
 /** Each label that a document of the workspaces defines, once. */
 export const DefinedLabelsRequest = new RequestType0<string[], void>("zettlr/definedLabels");
 
-export interface ReferenceOccurrencesParams {
+export interface ReferenceOccurrencesParams extends PartialResultParams {
   label: string;
 }
 
-/** Each reference to a label in the workspaces, in the order of the documents. */
+/**
+ * Each reference to a label in the workspaces, in the order of the documents.
+ * The partial results are as those of `SearchDefinitionsRequest`.
+ */
 export const ReferenceOccurrencesRequest = new RequestType<
   ReferenceOccurrencesParams,
   ReferenceOccurrence[],

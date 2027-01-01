@@ -15,6 +15,11 @@
  *                  rows that it shows. No letter waits for an answer, and the
  *                  last answer stays until the one to the present text comes.
  *
+ *                  While files of the workspace are still being read, the
+ *                  service sends what it has found so far. Such a part can
+ *                  lack rows, so a list does not say that nothing matches
+ *                  before it has the whole answer.
+ *
  * END HEADER
  */
 
@@ -26,22 +31,30 @@ export const ROWS_SHOWN = 100;
 export interface TypedAnswer<T> {
   typed: string;
   found: T;
+  /** Whether files are still being read, in which more can be found. */
+  reading: boolean;
 }
 
 /**
  * Asks for the answer to each text that an author types.
  *
  * @param   {Function}  typed   The present text; undefined while the list is not open
- * @param   {Function}  ask     Asks the service. The signal aborts when the text changes
+ * @param   {Function}  ask     Asks the service. The signal aborts when the text changes,
+ *                              and `onPart` takes what is found while files are read
  * @param   {Function}  failed  Runs before the failure of the present question surfaces
  *
- * @return  {object}            The last answer, and whether the present text has none yet
+ * @return  {object}            The last answer, whether the present text has none yet, and
+ *                              whether files are still being read for the one that it has
  */
 export function useTypedSearch<T>(
   typed: () => string | undefined,
-  ask: (typed: string, signal: AbortSignal) => Promise<T>,
+  ask: (typed: string, signal: AbortSignal, onPart: (found: T) => void) => Promise<T>,
   failed: () => void,
-): { answer: Readonly<ShallowRef<TypedAnswer<T> | undefined>>; answering: ComputedRef<boolean> } {
+): {
+  answer: Readonly<ShallowRef<TypedAnswer<T> | undefined>>;
+  answering: ComputedRef<boolean>;
+  reading: ComputedRef<boolean>;
+} {
   const answer = shallowRef<TypedAnswer<T>>();
   watch(
     typed,
@@ -54,11 +67,16 @@ export function useTypedSearch<T>(
       onCleanup(() => {
         changed.abort();
       });
-      try {
-        const found = await ask(text, changed.signal);
+      const take = (found: T, reading: boolean): void => {
         if (!changed.signal.aborted) {
-          answer.value = { typed: text, found };
+          answer.value = { typed: text, found, reading };
         }
+      };
+      try {
+        const found = await ask(text, changed.signal, (part) => {
+          take(part, true);
+        });
+        take(found, false);
       } catch (failure) {
         if (changed.signal.aborted) {
           return;
@@ -69,11 +87,13 @@ export function useTypedSearch<T>(
     },
     { immediate: true },
   );
+  const answering = computed(() => {
+    const text = typed();
+    return text !== undefined && text !== answer.value?.typed;
+  });
   return {
     answer,
-    answering: computed(() => {
-      const text = typed();
-      return text !== undefined && text !== answer.value?.typed;
-    }),
+    answering,
+    reading: computed(() => !answering.value && answer.value?.reading === true),
   };
 }

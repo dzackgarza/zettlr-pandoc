@@ -120,6 +120,8 @@ export class LintService {
   /** The document of each editor that heard of another lint of its text. */
   readonly refreshes: string[] = [];
   readonly lint: DocumentLint;
+  /** Whether the index still reads files of the workspace. */
+  reading = false;
   readonly queue = new ProcessQueue();
   readonly flowmark = new FlowmarkServer(process.env);
   readonly config: ServiceConfig;
@@ -196,6 +198,7 @@ export class LintService {
       references,
       directories: { getAnyDirectoryDescriptor: FSALDirectory.parse },
       readDocument: async (documentPath) => await this.read(documentPath),
+      isReading: () => this.reading,
       figures: {
         check: async (request, call) => await figures.check(request, call),
         input: async (name, changed, unwatched) => await figures.input(name, changed, unwatched),
@@ -208,6 +211,7 @@ export class LintService {
       userDataDirectory: at.userData,
     });
     const languageServer = new LanguageServer({
+      index: { isReading: () => this.reading, whileReading: async () => {} },
       texts,
       config: this.config,
       links,

@@ -100,7 +100,6 @@
  * END HEADER
  */
 
-import { reportError } from "@common/util/error-reporting";
 import DocumentName from "@common/vue/DocumentName.vue";
 import {
   ComboboxContent,
@@ -109,10 +108,11 @@ import {
   ComboboxRoot,
   ComboboxViewport,
 } from "reka-ui";
-import { nextTick, ref, watch } from "vue";
+import { ref } from "vue";
 import { useHeldEnter } from "./held-enter";
 import LauncherRow from "./LauncherRow.vue";
 import { type LauncherRow as LauncherRowModel, rowKey } from "./launcher-rows";
+import { useRowHighlight } from "./row-highlight";
 
 const props = defineProps<{
   rows: readonly LauncherRowModel[];
@@ -127,6 +127,8 @@ const props = defineProps<{
   notice: string;
   /** Whether the rows do not answer the query yet. */
   answering: boolean;
+  /** Whether files are still being read, so that the rows can lack some. */
+  reading: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -136,11 +138,7 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
-interface ComboboxHandle {
-  highlightFirstItem: () => void;
-}
-
-const combobox = ref<ComboboxHandle | null>(null);
+const combobox = ref<{ highlightFirstItem: () => void } | null>(null);
 
 /**
  * A menu leaf reports its own enablement, and a repository without listed
@@ -168,50 +166,17 @@ function rowBreadcrumb(row: LauncherRowModel): readonly string[] {
   return [];
 }
 
-/**
- * Highlights the best match, so that Enter means "run the best match".
- * reka-ui's listbox clears its highlight on pointerleave, and Chromium fires
- * pointerleave when a shrinking list moves out from under a resting pointer,
- * so the highlight is restored there too, not only after ranking.
- */
-function highlightFirstRow(): void {
-  nextTick()
-    .then(() => {
-      combobox.value?.highlightFirstItem();
-    })
-    .catch((err) => reportError("[MenuCommandsView] Could not highlight the first row", err));
-}
-
-const highlightedKey = ref("");
-/** Whether the author moved the highlight since the last change of the query. */
-let moved = false;
-
-function noteMove(event: KeyboardEvent): void {
-  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(event.key)) {
-    moved = true;
-  }
-}
-
-watch(
+const { highlightedKey, noteMove, highlightFirstRow } = useRowHighlight(
+  combobox,
   () => props.query,
-  () => {
-    moved = false;
-  },
-);
-
-// Rows that come later leave the highlight on the row that the author chose.
-watch(
-  () => props.rows,
-  (rows) => {
-    if (!moved || !rows.some((row) => rowKey(row) === highlightedKey.value)) {
-      highlightFirstRow();
-    }
-  },
-  { immediate: true },
+  () => props.rows.map(rowKey),
 );
 
 const holdEnter = useHeldEnter(
-  () => props.answering,
+  {
+    nothingShown: () => props.answering || (props.reading && props.rows.length === 0),
+    answering: () => props.answering || props.reading,
+  },
   () => props.query,
   () => {
     const first = props.rows.at(0);

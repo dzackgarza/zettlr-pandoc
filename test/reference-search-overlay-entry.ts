@@ -27,6 +27,7 @@
 import "./provision-renderer-window-seams";
 
 import type {
+  DefinitionMatches,
   DefinitionQuery,
   ListedDefinition,
 } from "@common/language-server/document-references";
@@ -97,6 +98,13 @@ interface KeyedProbeRow {
   text: string;
 }
 
+interface ReadingProbeState {
+  keys: Array<string | null>;
+  highlighted: string | null;
+  /** What the list says without a row, or below its rows. */
+  message: string;
+}
+
 declare global {
   interface Window {
     referenceSearchProbeMount: (
@@ -120,6 +128,11 @@ declare global {
       rows: KeyedProbeRow[];
     };
     referenceSearchProbeOverlayPresent: () => boolean;
+    referenceSearchProbeMountReading: () => void;
+    referenceSearchProbeRead: (
+      documents: ProbeDocument[],
+      last: boolean,
+    ) => Promise<ReadingProbeState>;
   }
 }
 
@@ -280,5 +293,55 @@ window.referenceSearchProbeKeyedState = () => {
         text: row.textContent ?? "",
       };
     }),
+  };
+};
+
+/**
+ * The overlay over a workspace whose files are still being read: the spec says
+ * which documents are read at each step, and whether they are all.
+ */
+let answerReading: (documents: ProbeDocument[], last: boolean) => void = () => {};
+
+window.referenceSearchProbeMountReading = () => {
+  createApp(ReferenceSearchView, {
+    search: async (
+      text: string,
+      matches: DefinitionQuery["matches"],
+      _signal: AbortSignal,
+      onPart: (part: DefinitionMatches) => void,
+    ) =>
+      await new Promise<DefinitionMatches>((resolve) => {
+        answerReading = (documents, last) => {
+          const table = new ReferenceTable();
+          for (const document of documents) {
+            table.setDocument(document.path, extractReferences(document.path, document.content));
+          }
+          const found = table.searchDefinitions({ text, matches, limit: 100 }, undefined);
+          if (last) {
+            resolve(found);
+          } else {
+            onPart(found);
+          }
+        };
+      }),
+    occurrencesOf: async () => [],
+  })
+    .use(createPinia())
+    .mount("#app");
+};
+
+window.referenceSearchProbeRead = async (documents, last) => {
+  answerReading(documents, last);
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+  const rows = [...document.querySelectorAll("[data-reference-key]")];
+  return {
+    keys: rows.map((row) => row.getAttribute("data-reference-key")),
+    highlighted:
+      rows
+        .find((row) => row.hasAttribute("data-highlighted"))
+        ?.getAttribute("data-reference-key") ?? null,
+    message: document.querySelector(".launcher-empty, .launcher-notice")?.textContent?.trim() ?? "",
   };
 };

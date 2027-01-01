@@ -116,6 +116,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
     links,
     references,
     readDocument: async (documentPath) => await index.readMarkdownFile(documentPath),
+    isReading: () => index.isReading(),
     figures,
     home,
     env: process.env,
@@ -144,6 +145,7 @@ async function start(message: StartMessage, port: MessagePortMain): Promise<Serv
   );
   const languageServer = new LanguageServer({
     main,
+    index,
     texts,
     config,
     links,

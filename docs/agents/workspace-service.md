@@ -136,6 +136,25 @@
   `workspace-indexed`. The service sends that event after each index: at its
   start, which includes the start after a crash, after a change of the open
   paths, and after a change of `zkn.idRE` or `zkn.linkFormat`.
+- **Nothing is missing while the index reads** (`WorkspaceIndex.isReading`).
+  A file that is not read yet can have the label, the title or the name that
+  somebody asks for, and a large workspace is read for many seconds. So an
+  answer that says what does not exist waits for the whole index, or says
+  that it is unfinished and goes on with each batch of files that is read
+  (`workspace-index/growing-answer.ts`), as Quick Open of Visual Studio Code
+  shows its results while the search goes on:
+  - "Go to file", the search for references and the list of the uses of a
+    label send partial results. The launcher shows them and says that files
+    are still being read; "No results" is for the whole answer only. Each
+    batch ranks its own files, so the cost of the answer does not grow with
+    the number of batches.
+  - The sidebar search shows its matches as they come, and the rename, the
+    links and the related files wait for the index.
+  - `DocumentLint` gives Flowmark no label and no link as missing, and looks
+    at those documents again after the index
+    (`document-lint/lint-inputs.ts`, the input `workspace`).
+  *Proof.* `test/language-server.spec.ts`, `test/document-lint-cache.spec.ts`,
+  `test/reference-search-overlay.spec.ts`.
 - **The citation engine is in the service** with its libraries
   ([§12](citations.md)), and so is the answer to which libraries a document
   cites from (`document-bibliographies`). The agent API, the attachment command and Zotero ask

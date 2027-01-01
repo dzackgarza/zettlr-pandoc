@@ -18,7 +18,7 @@ import { trans } from "@common/i18n-main";
 import { authoredTitle } from "@common/util/document-title";
 import { examinePath, statPath } from "@common/util/examine-path";
 import { hasCodeExt, LATEX_EXT } from "@common/util/file-extention-checks";
-import { FileSearch } from "@common/util/file-search";
+import { FileSearch, type SearchedFile } from "@common/util/file-search";
 import {
   createIgnoreFilter,
   EVERY_FILE_TYPE,
@@ -72,6 +72,7 @@ import { codeFileReader, parse as parseCodeFile } from "./code-file";
 import DescriptorCache from "./descriptor-cache";
 import { documentPreview } from "./document-preview";
 import getMarkdownFileParser, { type MarkdownFileParser } from "./file-parser";
+import { answerAsRead } from "./growing-answer";
 import {
   describe,
   type IndexEvent,
@@ -254,10 +255,15 @@ export class WorkspaceIndex implements ServiceProvider {
         return [...this.listed.values()].filter(isProjectDirectory);
       },
       "find-paths": async ({ payload }, context) => await this.searchPaths(payload, context),
-      "find-files": async ({ payload }) => {
-        await this.whenIndexed();
-        return this.findFiles(payload);
-      },
+      "find-files": async ({ payload }, context) =>
+        await answerAsRead(
+          this,
+          {
+            whole: () => this.findFiles(payload),
+            extended: (answer, paths) => this.extendFiles(payload, answer, paths),
+          },
+          context,
+        ),
       "list-files": async ({ payload: { inside } }) => {
         await this.whenIndexed();
         return this.listFiles(inside);
@@ -381,6 +387,32 @@ export class WorkspaceIndex implements ServiceProvider {
   /** Waits for the end of the last queued index, after which each open path is listed. */
   async whenIndexed(): Promise<void> {
     await this.indexed;
+  }
+
+  /** Whether files of the open paths are still being read: what is not found yet can be in one. */
+  isReading(): boolean {
+    return this.unfinishedIndexes > 0;
+  }
+
+  /**
+   * Calls `listener` with the events of each batch until each open path is
+   * read. It rejects when `signal` aborts.
+   */
+  async whileReading(
+    listener: (events: readonly IndexEvent[]) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const stop = (): void => {
+      this._emitter.off("fsal-events", listener);
+    };
+    this.onEvents(listener);
+    signal.addEventListener("abort", stop, { once: true });
+    while (this.isReading() && !signal.aborted) {
+      await this.whenIndexed(); // Another index can be queued meanwhile.
+    }
+    stop();
+    signal.removeEventListener("abort", stop);
+    signal.throwIfAborted();
   }
 
   /** The descriptors of the listed paths, as far as they are indexed. */
@@ -509,8 +541,9 @@ export class WorkspaceIndex implements ServiceProvider {
     query: PathQuery,
     { signal, sendProgress }: RequestContext<PathMatches>,
   ): Promise<PathMatches> {
-    if (this.unfinishedIndexes > 0) {
-      const sendMatchesOf = (events: readonly IndexEvent[]): void => {
+    if (this.isReading()) {
+      sendProgress(this.matchesAmong(this.listed.values(), query));
+      await this.whileReading((events) => {
         const found = this.matchesAmong(
           events.flatMap((event) => ("descriptor" in event ? [event.descriptor] : [])),
           query,
@@ -518,16 +551,7 @@ export class WorkspaceIndex implements ServiceProvider {
         if (found.matches.length > 0) {
           sendProgress(found);
         }
-      };
-      const stop = (): void => {
-        this._emitter.off("fsal-events", sendMatchesOf);
-      };
-      this.onEvents(sendMatchesOf);
-      signal.addEventListener("abort", stop);
-      sendProgress(this.matchesAmong(this.listed.values(), query));
-      await this.whenIndexed();
-      stop();
-      signal.throwIfAborted();
+      }, signal);
     }
     return this.matchesAmong(this.listed.values(), query);
   }
@@ -560,27 +584,51 @@ export class WorkspaceIndex implements ServiceProvider {
 
   /** The listed Markdown and code files that a query of "Go to file" matches. */
   private findFiles({ query, recent, limit }: FileQuery): FileMatches {
-    if (this.fileSearch === undefined) {
-      const roots = this._config.get().app.openWorkspaces;
-      this.fileSearch = new FileSearch(
-        this.listFiles(undefined).map((file) => {
-          const root = innermostRoot(file.path, roots);
-          return {
-            path: file.path,
-            name: file.name,
-            shownPath: root === undefined ? file.path : relativePath(root, file.path),
-            title: authoredTitle(file) ?? "",
-          };
-        }),
-      );
-    }
+    this.fileSearch ??= new FileSearch(this.searchedFiles(this.listed.values()));
     return this.fileSearch.find({ query, recent, limit });
   }
 
-  /** The listed Markdown and code files, or those of one directory. */
-  private listFiles(inside: string | undefined): ListedFile[] {
+  /**
+   * The answer with the files at `paths`, or undefined when it is the same. A
+   * file comes before another whatever the others are, so the best files are
+   * among the best so far and these.
+   */
+  private extendFiles(
+    query: FileQuery,
+    { files, total }: FileMatches,
+    paths: ReadonlySet<string>,
+  ): FileMatches | undefined {
+    const others = files.filter((file) => !paths.has(file.path));
+    const added = this.searchedFiles(
+      [...paths].flatMap((absPath) => this.listed.get(absPath) ?? []),
+    );
+    const found = new FileSearch([...others, ...added]).find(query);
+    return others.length === files.length && found.total === others.length
+      ? undefined
+      : { files: found.files, total: total - files.length + found.total };
+  }
+
+  /** The Markdown and code files among some listed paths, as "Go to file" searches them. */
+  private searchedFiles(descriptors: Iterable<IndexedDescriptor>): SearchedFile[] {
+    const roots = this._config.get().app.openWorkspaces;
+    return this.listFiles(undefined, descriptors).map((file) => {
+      const root = innermostRoot(file.path, roots);
+      return {
+        path: file.path,
+        name: file.name,
+        shownPath: root === undefined ? file.path : relativePath(root, file.path),
+        title: authoredTitle(file) ?? "",
+      };
+    });
+  }
+
+  /** The Markdown and code files among the listed paths, or those of one directory. */
+  private listFiles(
+    inside: string | undefined,
+    descriptors: Iterable<IndexedDescriptor> = this.listed.values(),
+  ): ListedFile[] {
     const files: ListedFile[] = [];
-    for (const descriptor of this.listed.values()) {
+    for (const descriptor of descriptors) {
       if (descriptor.type !== "file" && descriptor.type !== "code") {
         continue;
       }

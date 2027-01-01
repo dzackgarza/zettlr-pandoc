@@ -49,6 +49,7 @@
             :empty-label="emptyLabel"
             :notice="notice"
             :answering="answering"
+            :reading="readingFiles"
             @update:query="setLauncherQuery"
             @run="run"
             @back="back"
@@ -310,9 +311,13 @@ watch(
 );
 
 /** The files that the workspace service found. */
-const { answer: fileAnswer, answering: findingFiles } = useTypedSearch<FileMatches>(
+const {
+  answer: fileAnswer,
+  answering: findingFiles,
+  reading: readingFiles,
+} = useTypedSearch<FileMatches>(
   () => fileQuery.value,
-  async (query, signal) => {
+  async (query, signal, onPart) => {
     await recentsOfFileSearch;
     const active = documentTreeStore.lastLeafActiveFile?.path;
     return await workspaceService.invoke(
@@ -326,6 +331,7 @@ const { answer: fileAnswer, answering: findingFiles } = useTypedSearch<FileMatch
         },
       },
       signal,
+      onPart,
     );
   },
   back,
@@ -618,12 +624,18 @@ const emptyLabel = computed(() => {
   if (answering.value) {
     return trans("Loading…");
   }
+  if (readingFiles.value) {
+    return trans("Files are still being read. Nothing matches so far.");
+  }
   return showsFiles.value ? trans("No matching files") : trans("No matching commands");
 });
 
-/** Says that more files match than the list shows. */
+/** Says that more files match than the list shows, or can match. */
 const notice = computed(() => {
   const matches = fileAnswer.value?.found;
+  if (readingFiles.value && matches?.files.length !== 0) {
+    return trans("Files are still being read, so more can match.");
+  }
   return matches === undefined || matches.files.length === matches.total
     ? ""
     : trans(
@@ -653,16 +665,22 @@ async function searchReferences(
   text: string,
   matches: DefinitionQuery["matches"],
   signal: AbortSignal,
+  onPart: (part: DefinitionMatches) => void,
 ): Promise<DefinitionMatches> {
   return await languageClient.searchDefinitions(
     { text, matches, limit: ROWS_SHOWN },
     documentTreeStore.lastLeafActiveFile?.path,
     signal,
+    onPart,
   );
 }
 
-async function referenceOccurrences(key: string): Promise<ReferenceOccurrence[]> {
-  return await languageClient.referenceOccurrences(key);
+async function referenceOccurrences(
+  key: string,
+  signal: AbortSignal,
+  onPart: (part: ReferenceOccurrence[]) => void,
+): Promise<ReferenceOccurrence[]> {
+  return await languageClient.referenceOccurrences(key, signal, onPart);
 }
 
 /** Opens the launcher on a view: the root, a dynamic group, or the references search for a relayed request. */

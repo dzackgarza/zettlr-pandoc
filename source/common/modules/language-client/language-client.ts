@@ -39,6 +39,7 @@ import type { IssuedReferenceRenamePreview } from "@dts/common/reference-rename"
 import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
 import {
   DiagnosticRefreshRequest,
+  type PartialResultParams,
   type PreviousResultId,
   type ProgressToken,
   ResponseError,
@@ -72,11 +73,8 @@ export class LanguageClient extends LSPClient {
   private connectionEnd = connectionEnd();
   /** Whether the last try for a connection failed. */
   private refused = false;
-  /** What takes the partial results of each request for the problems of the workspace. */
-  private readonly partialResults = new Map<
-    ProgressToken,
-    (result: WorkspaceLintPartialResult) => void
-  >();
+  /** What takes the partial results of each request that wants them. */
+  private readonly partialResults = new Map<ProgressToken, (result: unknown) => void>();
   private lastToken = 0;
 
   /**
@@ -109,10 +107,7 @@ export class LanguageClient extends LSPClient {
         [DocumentReferencesRefresh.method]: onRefresh((file) => {
           file.referencesChanged();
         }),
-        "$/progress": (
-          _client,
-          { token, value }: { token: ProgressToken; value: WorkspaceLintPartialResult },
-        ) => {
+        "$/progress": (_client, { token, value }: { token: ProgressToken; value: unknown }) => {
           this.partialResults.get(token)?.(value);
           return true;
         },
@@ -140,33 +135,25 @@ export class LanguageClient extends LSPClient {
   /**
    * The definitions in the workspaces that match a query, with their Project
    * status to the document at `citingPath`, if there is one. The abort of
-   * `signal` takes a request back that the server has not read yet.
+   * `signal` takes a request back that the server has not read yet. While files
+   * of the workspaces are still being read, `onPart` gets what is found so far.
    */
   async searchDefinitions(
     query: DefinitionQuery,
     citingPath: string | undefined,
     signal: AbortSignal,
+    onPart: (part: DefinitionMatches) => void,
   ): Promise<DefinitionMatches> {
     await this.ready();
     signal.throwIfAborted();
     this.sync();
-    const params: SearchDefinitionsParams =
+    return await this.requestInParts<SearchDefinitionsParams, DefinitionMatches, DefinitionMatches>(
+      SearchDefinitionsRequest.method,
       citingPath === undefined
-        ? { ...query }
-        : { ...query, textDocument: { uri: fileUriOf(citingPath) } };
-    const cancel = (): void => this.cancelRequest(params);
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      return await this.request<SearchDefinitionsParams, DefinitionMatches>(
-        SearchDefinitionsRequest.method,
-        params,
-      );
-    } catch (failure) {
-      signal.throwIfAborted();
-      throw failure;
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
+        ? { query }
+        : { query, textDocument: { uri: fileUriOf(citingPath) } },
+      { signal, onPart },
+    );
   }
 
   /** Each label that is defined in the workspaces. */
@@ -175,13 +162,23 @@ export class LanguageClient extends LSPClient {
     return await this.request<undefined, string[]>(DefinedLabelsRequest.method, undefined);
   }
 
-  /** Each reference to a label in the workspaces. */
-  async referenceOccurrences(label: string): Promise<ReferenceOccurrence[]> {
+  /**
+   * Each reference to a label in the workspaces. `signal` and `onPart` are those
+   * of `searchDefinitions`.
+   */
+  async referenceOccurrences(
+    label: string,
+    signal: AbortSignal,
+    onPart: (part: ReferenceOccurrence[]) => void,
+  ): Promise<ReferenceOccurrence[]> {
+    await this.ready();
+    signal.throwIfAborted();
     this.sync();
-    return await this.request<ReferenceOccurrencesParams, ReferenceOccurrence[]>(
-      ReferenceOccurrencesRequest.method,
-      { label },
-    );
+    return await this.requestInParts<
+      ReferenceOccurrencesParams,
+      ReferenceOccurrence[],
+      ReferenceOccurrence[]
+    >(ReferenceOccurrencesRequest.method, { label }, { signal, onPart });
   }
 
   /**
@@ -209,20 +206,32 @@ export class LanguageClient extends LSPClient {
   ): Promise<never> {
     await this.ready();
     signal.throwIfAborted();
+    return await this.requestInParts<WorkspaceDiagnosticParams, WorkspaceLintPartialResult, never>(
+      WorkspaceDiagnosticRequest.method,
+      { previousResultIds },
+      { signal, onPart: onResult },
+    );
+  }
+
+  /** Sends a request that gives partial results, until it is answered or `signal` aborts. */
+  private async requestInParts<Params extends PartialResultParams, Part, Result>(
+    method: string,
+    asked: Params,
+    { signal, onPart }: { signal: AbortSignal; onPart: (part: Part) => void },
+  ): Promise<Result> {
     this.lastToken += 1;
-    const partialResultToken = `workspace-diagnostics-${this.lastToken}`;
-    const params: WorkspaceDiagnosticParams = { previousResultIds, partialResultToken };
+    const partialResultToken = `partial-results-${this.lastToken}`;
+    const params: Params = { ...asked, partialResultToken };
     const cancel = (): void => {
       this.partialResults.delete(partialResultToken);
       this.cancelRequest(params);
     };
-    this.partialResults.set(partialResultToken, onResult);
+    this.partialResults.set(partialResultToken, (part) => {
+      onPart(part as Part);
+    });
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      return await this.request<WorkspaceDiagnosticParams, never>(
-        WorkspaceDiagnosticRequest.method,
-        params,
-      );
+      return await this.request<Params, Result>(method, params);
     } catch (failure) {
       signal.throwIfAborted();
       throw failure;

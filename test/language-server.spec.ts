@@ -20,7 +20,10 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { DiagnosticSource } from "@common/language-server/diagnostics";
-import type { DefinitionQuery } from "@common/language-server/document-references";
+import type {
+  DefinitionMatches,
+  DefinitionQuery,
+} from "@common/language-server/document-references";
 import { fileUriOf, pathOfFileUri } from "@common/language-server/file-uri";
 import type { EditorReferences } from "@common/modules/language-client/document-workspace";
 import { LanguageClient } from "@common/modules/language-client/language-client";
@@ -29,6 +32,7 @@ import type { PortEnd } from "@common/workspace-connection/port-end";
 import { markdownToAST } from "@dzack/pandoc-editor/markdown-utils/index";
 import markdownParser from "@dzack/pandoc-editor/parser/markdown-parser";
 import { extractReferences } from "@dzack/pandoc-editor/references/extract-references";
+import type { ReferenceOccurrence } from "@dzack/pandoc-editor/references/types";
 import { documentHeadings } from "@dzack/pandoc-editor/util/document-headings";
 import { type ConfigOptions, getConfigTemplate } from "@providers/config/get-config-template";
 import { strict as assert } from "assert";
@@ -68,6 +72,9 @@ const WORKS: CSLItem[] = [
     issued: { literal: "in press" },
   },
 ];
+
+/** Every file of the workspace is read, so no answer comes in parts. */
+const noPart = (): never => assert.fail("An answer came in parts");
 
 const LONG_TEXT = "A line of the text.\n".repeat(100);
 
@@ -380,14 +387,14 @@ describe("The language server", function () {
     // No document is open: the launcher asks before an editor shows.
     const { signal } = new AbortController();
     const all: DefinitionQuery = { text: "", matches: "label", limit: 10 };
-    assert.deepEqual(await client.searchDefinitions(all, undefined, signal), {
+    assert.deepEqual(await client.searchDefinitions(all, undefined, signal, noPart), {
       definitions: [],
       total: 0,
     });
     assert.deepEqual(await client.definedLabels(), []);
     const places = async (): Promise<string[]> =>
-      (await client.referenceOccurrences("thm:main")).map(({ documentPath, range }) =>
-        [path.relative(directory, documentPath), range.from].join(" "),
+      (await client.referenceOccurrences("thm:main", signal, noPart)).map(
+        ({ documentPath, range }) => [path.relative(directory, documentPath), range.from].join(" "),
       );
     assert.deepEqual(await places(), ["c.md 3"]);
 
@@ -396,7 +403,7 @@ describe("The language server", function () {
     citing.dispatch({ changes: { from: 0, insert: "By @thm:main. " } });
     assert.deepEqual((await places()).sort(), ["a.md 3", "c.md 3"]);
     const listed = async (citingPath?: string): Promise<Array<[string, string | undefined]>> =>
-      (await client.searchDefinitions(all, citingPath, signal)).definitions.map(
+      (await client.searchDefinitions(all, citingPath, signal, noPart)).definitions.map(
         ({ definition, projectStatus }) => [definition.key, projectStatus],
       );
     assert.deepEqual(await listed(), [["thm:main", undefined]]);
@@ -427,6 +434,7 @@ describe("The language server", function () {
         { text, matches, limit },
         undefined,
         signal,
+        noPart,
       );
       return [definitions.map(({ definition }) => definition.key), total];
     };
@@ -436,6 +444,71 @@ describe("The language server", function () {
     assert.deepEqual(await found("Period MAP", "block"), [["thm:first", "lem:second"], 2]);
     assert.deepEqual(await found("lemma period", "block"), [["lem:second"], 1]);
     assert.deepEqual(await found("tor", "block"), [["thm:first"], 1]);
+  });
+
+  it("gives the definitions and the references in the files that are read, and the others as they are read", async function () {
+    const client = new LanguageClient((take) => take(connect()));
+    const write = (name: string, text: string): void => {
+      const filePath = path.join(directory, name);
+      indexed.write(filePath, { references: extractReferences(filePath, text) });
+    };
+    indexed.startReading();
+    write("a.md", "::: {.theorem #thm:first}\nIt holds.\n:::\n");
+
+    /** What the parts of an answer have, and how to wait for the next one. */
+    function parts<T>(ask: (onPart: (part: T) => void) => Promise<T>): {
+      next: () => Promise<T>;
+      whole: Promise<T>;
+    } {
+      const waiting: T[] = [];
+      let arrived = Promise.withResolvers<void>();
+      const whole = ask((part) => {
+        waiting.push(part);
+        arrived.resolve();
+        arrived = Promise.withResolvers<void>();
+      });
+      const next = async (): Promise<T> => {
+        while (waiting.length === 0) {
+          await arrived.promise;
+        }
+        return waiting.splice(0, 1)[0];
+      };
+      return { next, whole };
+    }
+    const { signal } = new AbortController();
+    const labels = ({ definitions, total }: DefinitionMatches): unknown => [
+      definitions.map(({ definition }) => definition.key),
+      total,
+    ];
+    const names = (occurrences: ReferenceOccurrence[]): string[] =>
+      occurrences.map(({ documentPath }) => path.relative(directory, documentPath));
+
+    const found = parts<DefinitionMatches>(
+      async (onPart) =>
+        await client.searchDefinitions(
+          { text: "thm", matches: "label", limit: 2 },
+          undefined,
+          signal,
+          onPart,
+        ),
+    );
+    const uses = parts<ReferenceOccurrence[]>(
+      async (onPart) => await client.referenceOccurrences("thm:first", signal, onPart),
+    );
+    assert.deepEqual(labels(await found.next()), [["thm:first"], 1]);
+    assert.deepEqual(names(await uses.next()), []);
+
+    write("plain.md", "No label.\n");
+    write("b.md", "By @thm:first.\n\n::: {.theorem #thm:second}\nIt holds.\n:::\n");
+    assert.deepEqual(labels(await found.next()), [["thm:first", "thm:second"], 2]);
+    assert.deepEqual(names(await uses.next()), ["b.md"]);
+
+    write("c.md", "::: {.theorem #thm:third}\nIt holds.\n:::\n");
+    assert.deepEqual(labels(await found.next()), [["thm:first", "thm:second"], 3]);
+
+    indexed.readAll();
+    assert.deepEqual(labels(await found.whole), [["thm:first", "thm:second"], 3]);
+    assert.deepEqual(names(await uses.whole), ["b.md"]);
   });
 
   it("previews a rename in the unsaved texts and the closed files, and gives the reason of a refusal", async function () {
@@ -499,9 +572,9 @@ describe("The language server", function () {
     open(client, "a.md", "::: {.theorem #thm:old}\nIt holds.\n:::\n\nBy \\cref{thm:old}.\n");
     await client.definedLabels(); // Sends the texts before.
 
-    const places = (await client.referenceOccurrences("thm:old")).map(({ documentPath }) =>
-      path.relative(directory, documentPath),
-    );
+    const places = (
+      await client.referenceOccurrences("thm:old", new AbortController().signal, noPart)
+    ).map(({ documentPath }) => path.relative(directory, documentPath));
     assert.deepEqual(places.sort(), ["a.md", "figure.tex", "figure.tex", "slides.tex"]);
 
     const preview = await client.renameReference("thm:old", "thm:new");

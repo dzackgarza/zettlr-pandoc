@@ -164,6 +164,29 @@ export class IndexedFiles {
 
   async whenIndexed(): Promise<void> {}
 
+  /** Ends when the files that are still to be read are read. */
+  private reading: PromiseWithResolvers<void> | undefined;
+
+  /** Files are still to be read, until `readAll`. */
+  startReading(): void {
+    this.reading = Promise.withResolvers<void>();
+  }
+
+  readAll(): void {
+    this.reading?.resolve();
+    this.reading = undefined;
+  }
+
+  isReading(): boolean {
+    return this.reading !== undefined;
+  }
+
+  async whileReading(listener: (events: readonly IndexEvent[]) => void): Promise<void> {
+    this.listeners.push(listener);
+    await this.reading?.promise;
+    this.listeners.splice(this.listeners.indexOf(listener), 1);
+  }
+
   listedDescriptor(filePath: string): IndexedDescriptor | undefined {
     return this.files.get(filePath);
   }
@@ -300,6 +323,7 @@ export class LanguageService {
         },
         startTask: () => ({ update: () => {}, settle: () => {} }),
       },
+      index: indexed,
       texts: this.texts,
       config,
       links: new WorkspaceLinks(indexed, this.texts, config, registry),
