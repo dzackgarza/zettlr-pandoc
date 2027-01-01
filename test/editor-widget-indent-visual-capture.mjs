@@ -24,7 +24,7 @@ const scenes = [
   { name: "table-mermaid-light", scene: "table-mermaid", dark: false, width: 1200, height: 800 },
 ];
 
-async function capture(view, spec) {
+async function openSpec(view, spec) {
   const background = spec.dark ? "#2b2b2c" : "#ffffff";
   const foreground = spec.dark ? "#e5e7eb" : "#222222";
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -48,6 +48,10 @@ async function capture(view, spec) {
   await view.setSize(spec.width, spec.height);
   await view.open(`${spec.name}.html`, html);
   await view.page.evaluate(() => window.captureReady);
+}
+
+async function capture(view, spec) {
+  await openSpec(view, spec);
   // A formula shows its source until it is typeset, after the text.
   await view.page.waitForFunction(() => document.querySelector(".preview-math-source") === null);
 
@@ -122,6 +126,43 @@ async function capture(view, spec) {
   await view.capture(spec.name);
 }
 
+/**
+ * The indents of the lines, before and after an edit that leaves another short
+ * line in the window, and after the author makes the text larger.
+ */
+async function captureIndentEdit(view) {
+  const spec = { name: "indent-edit", scene: "indent-edit", dark: false, width: 900, height: 800 };
+  await openSpec(view, spec);
+  const diagnostics = await view.page.evaluate(async () => {
+    const settled = async () => {
+      for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame);
+    };
+    const indents = () =>
+      Array.from(document.querySelectorAll(".cm-line"), (line) => line.style.paddingLeft).filter(
+        (padding) => padding !== "",
+      );
+    await settled();
+    const before = indents();
+    let changedLines = 0;
+    const observer = new MutationObserver((records) => {
+      changedLines += records.filter(({ target }) => target.matches(".cm-line")).length;
+    });
+    observer.observe(window.editor.contentDOM, { attributeFilter: ["style"], subtree: true });
+    window.editor.dispatch({ changes: { from: 0, to: "iiii\n\n".length } });
+    await settled();
+    const afterEdit = indents();
+    observer.disconnect();
+    document.querySelector("#editor").style.fontSize = "32px";
+    await settled();
+    await settled();
+    return { before, changedLines, afterEdit, larger: indents() };
+  });
+  await writeFile(
+    path.join(outputDirectory, `${spec.name}.json`),
+    JSON.stringify(diagnostics, null, 2),
+  );
+}
+
 const view = await openScene({
   width: 1200,
   height: 800,
@@ -130,4 +171,5 @@ const view = await openScene({
 for (const spec of scenes) {
   await capture(view, spec);
 }
+await captureIndentEdit(view);
 await view.close();

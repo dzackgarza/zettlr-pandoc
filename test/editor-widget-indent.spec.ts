@@ -65,6 +65,7 @@ const SCENES = [
 describe("Widget renderers under the visual-indent plugin (issue #15)", function () {
   let outputDirectory: string | undefined;
   const diagnostics = new Map<string, SceneDiagnostics>();
+  let indentEdit: { before: string[]; changedLines: number; afterEdit: string[]; larger: string[] };
 
   before(async function () {
     this.timeout(240000);
@@ -87,11 +88,25 @@ describe("Widget renderers under the visual-indent plugin (issue #15)", function
       const raw = await readFile(path.join(outputDirectory, `${scene}.json`), "utf8");
       diagnostics.set(scene, JSON.parse(raw) as SceneDiagnostics);
     }
+    const raw = await readFile(path.join(outputDirectory, "indent-edit.json"), "utf8");
+    indentEdit = JSON.parse(raw) as typeof indentEdit;
   });
 
   after(async function () {
     if (outputDirectory !== undefined) {
       await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the indent of the lines alone in an edit, and measures it for another font", function () {
+    const { before, changedLines, afterEdit, larger } = indentEdit;
+    assert.equal(before.length, 4, "three items and a nested one have an indent");
+    assert.equal(before[2], before[0], "an item in a box has the indent of one outside it");
+    assert.equal(changedLines, 0);
+    assert.deepEqual(afterEdit, before);
+    assert.equal(larger.length, before.length);
+    for (const [index, indent] of larger.entries()) {
+      assert.ok(Number.parseFloat(indent) > Number.parseFloat(before[index]) + 1);
     }
   });
 

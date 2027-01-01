@@ -14,6 +14,7 @@ import { initializeMathJax } from "source/common/util/mathtex-to-html";
 declare global {
   interface Window {
     captureReady: Promise<void>;
+    editor: EditorView;
   }
 }
 
@@ -54,6 +55,25 @@ graph TD; A[Coble] --> B[Halphen]; B --> C[Enriques];
 The trailing paragraph keeps the caret away from the scenes.
 `;
 
+// The shortest lines have other mean widths of a character.
+const indentEdit = `iiii
+
+WWWW
+
+- An item that is long enough to be wrapped, ${"with more and more words ".repeat(12)}
+  - a nested item
+
+::: remark
+Text of the box.
+
+- An item in a box
+:::
+
+- Another item
+
+The trailing paragraph keeps the caret away from the scenes.
+`;
+
 async function waitForVisualIndent(view: EditorView, scene: string): Promise<void> {
   for (let round = 0; round < 60; round++) {
     if (scene === "quote-div") {
@@ -89,7 +109,13 @@ async function mount(): Promise<void> {
   const scene = document.body.dataset.scene ?? "list-math";
   const dark = document.body.dataset.dark === "true";
   const doc =
-    scene === "quote-div" ? quoteDiv : scene === "table-mermaid" ? tableMermaid : listMath;
+    scene === "quote-div"
+      ? quoteDiv
+      : scene === "table-mermaid"
+        ? tableMermaid
+        : scene === "indent-edit"
+          ? indentEdit
+          : listMath;
 
   const state = EditorState.create({
     doc,
@@ -115,6 +141,7 @@ async function mount(): Promise<void> {
   }
 
   const view = new EditorView({ state, parent: host });
+  window.editor = view;
   view.focus();
   await document.fonts.ready;
   await new Promise<void>((resolve) =>

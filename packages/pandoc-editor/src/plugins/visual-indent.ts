@@ -64,11 +64,12 @@ function render(
 
       const columnLineTextStart = match[1].length;
 
-      // The caret in the marks of a line shows their source, which has a width
-      // of its own.
+      // The caret in the marks of a line shows their source, and code has its
+      // own font: each of them has a width of its own.
       const textStart = line.from + columnLineTextStart;
       const source = rangeInPreviewSuppression(view.state, line.from, textStart, true);
       const measurementKey =
+        (node.name === "CodeText" ? "code " : "text ") +
         (source ? "source " : "drawn ") +
         line.text.slice(0, columnLineTextStart).replace("\t", " ".repeat(view.state.tabSize));
 
@@ -98,12 +99,14 @@ function render(
             folded.next();
           }
 
-          const base = view.contentDOM.getBoundingClientRect().left;
+          // From the start of the line itself: a line in a box starts further
+          // to the right, and the lines outside it share this measurement.
+          const start = view.coordsAtPos(pos - columnLineTextStart);
           const coords = view.coordsAtPos(pos);
-          if (coords === null) {
+          if (start === null || coords === null) {
             return false;
           }
-          measurements.set(measurementKey, coords.left - base);
+          measurements.set(measurementKey, coords.left - start.left + BASE_PADDING);
           return true;
         },
         write(changed) {
@@ -120,11 +123,17 @@ function render(
 const softwrapVisualIndentPlugin = ViewPlugin.define(
   (view) => {
     const measurements = new Map<string, number>();
-    // The font that the measurements belong to, by the sizes that the editor
-    // knows of it.
-    const fontOf = ({ defaultCharacterWidth, defaultLineHeight }: EditorView) =>
-      `${defaultCharacterWidth} ${defaultLineHeight}`;
-    let font = fontOf(view);
+    // The measurements belong to the font of the text, as the widths of
+    // characters do in VS Code (`FontMeasurements`, by the `BareFontInfo`). The
+    // character width that CodeMirror knows is no name for a font: it is the
+    // mean of one short line of the window, so it changes with the lines there.
+    const fontOfText = () => {
+      const { font, letterSpacing } = getComputedStyle(view.contentDOM);
+      return `${font} ${letterSpacing}`;
+    };
+    const sizesOfText = () => `${view.defaultCharacterWidth} ${view.defaultLineHeight}`;
+    let font: string | undefined;
+    let sizes: string | undefined;
     let active = true;
     let queued = false;
     const measured = () => {
@@ -135,21 +144,43 @@ const softwrapVisualIndentPlugin = ViewPlugin.define(
         if (active) view.dispatch({ effects: indentationMeasured.of(null) });
       });
     };
+    const readFont = {
+      key: measurements,
+      read: fontOfText,
+      write(current: string) {
+        if (font !== undefined && font !== current) {
+          measurements.clear();
+          measured();
+        }
+        font = current;
+      },
+    };
+    // A font that arrives after the text was drawn with another one has the
+    // same name and other widths.
+    const fonts = (view.dom.ownerDocument as Document & { fonts?: FontFaceSet }).fonts;
+    const fontsLoaded = ({ fontfaces }: FontFaceSetLoadEvent) => {
+      if (fontfaces.some(({ family }) => font?.includes(family.replace(/["']/g, "")))) {
+        measurements.clear();
+        measured();
+      }
+    };
+    fonts?.addEventListener("loadingdone", fontsLoaded);
     return {
       decorations: render(view, measurements, measured),
       tabDecorations: tabReplaceDeco.createDeco(view),
       measurements,
 
       update(u: ViewUpdate) {
-        if (font !== fontOf(u.view)) {
-          font = fontOf(u.view);
-          this.measurements.clear();
+        if (sizes !== sizesOfText()) {
+          sizes = sizesOfText();
+          view.requestMeasure(readFont);
         }
         this.decorations = render(u.view, this.measurements, measured);
         this.tabDecorations = tabReplaceDeco.updateDeco(u, this.tabDecorations);
       },
       destroy() {
         active = false;
+        fonts?.removeEventListener("loadingdone", fontsLoaded);
       },
     };
   },
