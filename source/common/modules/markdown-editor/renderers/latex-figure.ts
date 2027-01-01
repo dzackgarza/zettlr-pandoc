@@ -275,6 +275,7 @@ export const latexFigureTheme = EditorView.baseTheme({
     cursor: "text",
   },
   ".latex-figure-block > .latex-figure": {
+    position: "relative",
     padding: "1.8em 2% 0.6em",
     borderRadius: "0.35em",
     boxShadow: "inset 0 0 0 1px color-mix(in srgb, currentColor 13%, transparent)",
@@ -291,6 +292,9 @@ export const latexFigureTheme = EditorView.baseTheme({
     flexBasis: "100%",
   },
   ".latex-figure .tikz-figure": {
+    position: "static",
+    anchorName: "--latex-figure-picture",
+    anchorScope: "--latex-figure-picture",
     minWidth: "0",
     maxWidth: "100%",
   },
@@ -301,10 +305,15 @@ export const latexFigureTheme = EditorView.baseTheme({
     backgroundColor: "transparent",
   },
   ".latex-figure .tikz-rendered-frame": {
+    position: "static",
     maxWidth: "100%",
   },
-  // The buttons of one picture would cover the picture beside it.
+  // The buttons of one picture would cover the picture beside it. They can be
+  // wider than their picture: they stand over its middle, inside of the frame.
   ".latex-figure .tikz-figure-actions": {
+    positionAnchor: "--latex-figure-picture",
+    inset: "auto 0 anchor(top) 0",
+    justifySelf: "anchor-center",
     opacity: "0",
     zIndex: "1",
   },
