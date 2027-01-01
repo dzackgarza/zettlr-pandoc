@@ -160,14 +160,17 @@ describe('What "Go to file" offers', function () {
         .sort(),
       total,
     });
-    const ask = async (query: string, onPart: (found: Found) => void = () => {}): Promise<Found> =>
+    const ask = async (
+      query: string,
+      onPart: (found: Found, part: FileMatches) => void = () => {},
+    ): Promise<Found> =>
       inOther(
         await service.invoke(
           "workspace-index",
           { command: "find-files", payload: { query, recent: [], limit: 100 } },
           undefined,
           (part) => {
-            onPart(inOther(part));
+            onPart(inOther(part), part);
           },
         ),
       );
@@ -203,8 +206,10 @@ describe('What "Go to file" offers', function () {
 
       // The name of one file and, once it is read, the title of another.
       const parts: Found[] = [];
-      const answer = await ask("main", (part) => {
-        parts.push(part);
+      const sent: FileMatches[] = [];
+      const answer = await ask("main", (found, part) => {
+        parts.push(found);
+        sent.push(part);
         read();
       });
       assert.deepEqual(parts[0], {
@@ -212,7 +217,10 @@ describe('What "Go to file" offers', function () {
         total: totalBefore + 1,
       });
       assert.ok(parts.every(({ total }) => total <= totalBefore + 2));
-      assert.equal(new Set(parts.map(({ total }) => total)).size, parts.length, "no part repeats");
+      // A file that matched by its name can come again with its title.
+      for (const [at, part] of sent.slice(1).entries()) {
+        assert.notDeepEqual(part, sent[at], "no part repeats");
+      }
       assert.deepEqual(answer, {
         names: ["lattice.md", "periods/main.md"],
         total: totalBefore + 2,
