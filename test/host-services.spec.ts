@@ -24,12 +24,13 @@ import { provideWindowConfig } from "./window-config-double";
 
 interface RecordedCalls {
   drawn: { equation: string; mode: MathMode }[];
+  prepared: { equation: string; mode: MathMode }[];
   menus: { position: MenuPosition; items: MenuItem[] }[];
   failures: { message: string; cause: FailureCause | undefined }[];
 }
 
 function recordingHost(): { host: EditorHost; calls: RecordedCalls } {
-  const calls: RecordedCalls = { drawn: [], menus: [], failures: [] };
+  const calls: RecordedCalls = { drawn: [], prepared: [], menus: [], failures: [] };
   const host: EditorHost = {
     ui: {
       translate: (message) => `<${message}>`,
@@ -51,6 +52,11 @@ function recordingHost(): { host: EditorHost; calls: RecordedCalls } {
         element.textContent = `drawn ${equation}`;
       },
       toHTML: (equation) => `<b>${equation}</b>`,
+      prepare: (equation, mode) => {
+        calls.prepared.push({ equation, mode });
+      },
+      capacity: 2,
+      warmUp: [],
     },
   };
   return { host, calls };

@@ -79,6 +79,10 @@ function mockBrowser() {
   window.requestIdleCallback = (callback) =>
     window.setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 0);
   window.cancelIdleCallback = (id) => window.clearTimeout(id);
+  // jsdom reads no font file.
+  Object.defineProperty(window.document, "fonts", {
+    value: Object.assign(new window.EventTarget(), { load: async () => [] }),
+  });
 
   function copyProps(src, target) {
     Object.defineProperties(target, {

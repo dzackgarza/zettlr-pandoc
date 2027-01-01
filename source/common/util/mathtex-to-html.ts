@@ -35,8 +35,13 @@ let browserAdaptorInstance: ReturnType<typeof browserAdaptor> | undefined;
 
 type MathJaxDisplay = "inline" | "display";
 
-const BROWSER_RENDER_CACHE_LIMIT = 2048;
-const browserRenderCache = new Map<string, HTMLElement>();
+/**
+ * The typeset equations that the window keeps, as text. Every collection of
+ * garbage goes through all elements that the window keeps, also through those
+ * that no page shows, and no key is answered meanwhile.
+ */
+export const TYPESET_CAPACITY = 2048;
+const browserRenderCache = new Map<string, string>();
 
 /**
  * MathJax keeps the commands that a formula defines in these tables, for every
@@ -57,17 +62,6 @@ function browserRenderCacheKey(
   definitions: string,
 ): string {
   return [display, definitions, equation].join("\0");
-}
-
-function cacheBrowserNode(key: string, node: HTMLElement): void {
-  browserRenderCache.delete(key);
-  browserRenderCache.set(key, node.cloneNode(true) as HTMLElement);
-  if (browserRenderCache.size > BROWSER_RENDER_CACHE_LIMIT) {
-    const oldest = browserRenderCache.keys().next().value;
-    if (oldest !== undefined) {
-      browserRenderCache.delete(oldest);
-    }
-  }
 }
 
 mathjax.asyncLoad = () => Promise.resolve();
@@ -177,13 +171,14 @@ function isMmlNode(node: HTMLElement | MmlNode): node is MmlNode {
   return "isToken" in node;
 }
 
-function mathJaxToBrowserNode(
-  equation: string,
-  display: MathJaxDisplay,
-  definitions: string,
-): HTMLElement {
-  if (browserRenderer === undefined || browserInput === undefined) {
-    throw new Error("Browser MathJax renderer is unavailable");
+export function mathJaxToHTML(equation: string, display: MathJaxDisplay, definitions = ""): string {
+  if (
+    !initialized ||
+    browserRenderer === undefined ||
+    browserInput === undefined ||
+    browserAdaptorInstance === undefined
+  ) {
+    throw new Error("MathJax must be initialized before rendering");
   }
 
   const key = browserRenderCacheKey(equation, display, definitions);
@@ -191,7 +186,7 @@ function mathJaxToBrowserNode(
   if (cached !== undefined) {
     browserRenderCache.delete(key);
     browserRenderCache.set(key, cached);
-    return cached.cloneNode(true) as HTMLElement;
+    return cached;
   }
 
   const source = definitions === "" ? equation : `${definitions}\n${equation}`;
@@ -201,11 +196,23 @@ function mathJaxToBrowserNode(
     throw new Error("MathJax did not produce HTML");
   }
   browserRenderer.updateDocument();
-  cacheBrowserNode(key, node);
-  return node;
+  const html = browserAdaptorInstance.outerHTML(node);
+  browserRenderCache.set(key, html);
+  if (browserRenderCache.size > TYPESET_CAPACITY) {
+    const oldest = browserRenderCache.keys().next().value;
+    if (oldest !== undefined) {
+      browserRenderCache.delete(oldest);
+    }
+  }
+  return html;
 }
 
-/** The equation was typeset before, and `mathJaxToElem` only copies the result. */
+/** Typesets an equation that no view shows yet. */
+export function prepareEquation(equation: string, display: MathJaxDisplay, definitions = ""): void {
+  mathJaxToHTML(equation, display, definitions);
+}
+
+/** The equation was typeset before, and `mathJaxToElem` only shows the result. */
 export function isTypeset(equation: string, display: MathJaxDisplay, definitions = ""): boolean {
   return browserRenderCache.has(browserRenderCacheKey(equation, display, definitions));
 }
@@ -220,20 +227,38 @@ export function mathJaxToElem(
   display: MathJaxDisplay,
   definitions = "",
 ): void {
-  if (!initialized) {
-    throw new Error("MathJax must be initialized before rendering");
-  }
-
-  element.replaceChildren(mathJaxToBrowserNode(equation, display, definitions));
+  element.innerHTML = mathJaxToHTML(equation, display, definitions);
 }
 
-export function mathJaxToHTML(equation: string, display: MathJaxDisplay, definitions = ""): string {
-  if (!initialized) {
-    throw new Error("MathJax must be initialized before rendering");
+/** The font with the files that hold the characters of ordinary equations. */
+class OrdinaryFaces extends MathJaxNewcmFont {
+  static get families(): string[] {
+    return Object.values<Record<string, string>>(OrdinaryFaces.defaultFonts).map(
+      (face) => face["font-family"],
+    );
   }
-
-  if (browserAdaptorInstance === undefined) {
-    throw new Error("Browser MathJax adaptor is unavailable");
-  }
-  return browserAdaptorInstance.outerHTML(mathJaxToBrowserNode(equation, display, definitions));
 }
+
+const TYPICAL_EQUATIONS = [
+  "x_i^2 + \\frac{1}{2} \\leq \\alpha'",
+  "\\sum_{i=0}^n a_i = \\int_0^1 f(x)\\,dx",
+  "\\left( \\sqrt{x} \\right) \\otimes \\overline{y} \\to \\hat{z}",
+  "\\mathbb{R} \\subset \\mathcal{O}_X, \\operatorname{Hom}(A, B) \\text{ and } \\mathfrak{g}",
+  "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",
+  "\\begin{aligned} a &= b \\\\ &\\xrightarrow{f} c \\end{aligned}",
+];
+
+/**
+ * The pieces of work that only a first equation needs. The browser reads a
+ * font file when the page shows the first character of it, and compiles a
+ * function of MathJax when it is called for the first time.
+ */
+export const mathJaxWarmUp: ReadonlyArray<() => void> = [
+  ...OrdinaryFaces.families.map((family) => () => {
+    void document.fonts.load(`1em ${family}`);
+  }),
+  ...TYPICAL_EQUATIONS.flatMap((equation) => [
+    () => prepareEquation(equation, "inline"),
+    () => prepareEquation(equation, "display"),
+  ]),
+];

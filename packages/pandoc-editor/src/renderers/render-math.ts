@@ -21,7 +21,8 @@ import {
   renderBlockWidgets,
 } from "@dzack/pandoc-editor/renderers/base-renderer";
 import clickToEdit from "@dzack/pandoc-editor/renderers/click-to-edit";
-import { drawEquation } from "@dzack/pandoc-editor/renderers/draw-equation";
+import { drawEquation, type Equation } from "@dzack/pandoc-editor/renderers/draw-equation";
+import { typesetAhead } from "@dzack/pandoc-editor/renderers/typeset-ahead";
 import {
   changedTexCommands,
   documentTexCommands,
@@ -112,13 +113,20 @@ class MathWidget extends WidgetType implements RowJoinedWidget {
     );
   }
 
+  get shown(): Equation {
+    return {
+      source: this.equation,
+      mode: this.displayMode ? "display" : "inline",
+      definitions: this.definitions,
+    };
+  }
+
   private draw(dom: HTMLElement, view: EditorView): void {
     const { math } = requireEditorHost(view.state);
-    const mode = this.displayMode ? "display" : "inline";
+    const equation = this.shown;
     dom.dataset.equation = this.equation;
     dom.dataset.definitions = this.definitions;
-    dom.dataset.mathMode = mode;
-    const equation = { source: this.equation, mode, definitions: this.definitions } as const;
+    dom.dataset.mathMode = equation.mode;
     if (this.displayMode) {
       drawEquation(view, dom, math, equation, this.estimatedHeight, (height) => {
         drawnHeights.set(this.equation, height);
@@ -300,6 +308,7 @@ export const renderMath = [
     changed: changedTexCommands,
   }),
   equationPreviewField,
+  typesetAhead((widget) => (widget instanceof MathWidget ? widget.shown : null)),
   EditorView.baseTheme({
     ".preview-math-source": {
       color: "var(--zettlr-editor-code-color)",
@@ -310,6 +319,12 @@ export const renderMath = [
       overflow: "hidden",
       textAlign: "center",
       whiteSpace: "pre",
+    },
+    // The margins of the equation belong to the drawing. CodeMirror does not
+    // see a margin that reaches out of a widget, and takes all lines below for
+    // higher than they are.
+    ".equation-preview": {
+      display: "flow-root",
     },
     // MathJax CommonHTML overrides
     "mjx-container": {

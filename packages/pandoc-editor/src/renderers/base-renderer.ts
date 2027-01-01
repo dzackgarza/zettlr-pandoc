@@ -483,6 +483,20 @@ const sharedBlockRendererField = incrementalNodeDecorations({
 });
 
 /**
+ * The widgets of the block renderers in the whole document, for a reader that
+ * needs them before the view draws them.
+ */
+export function blockWidgets(state: EditorState): DecorationSet {
+  return state.field(sharedBlockRendererField).decorations;
+}
+
+/** The widget that a renderer created, of a decoration of `blockWidgets`. */
+export function rendererWidget(decoration: Decoration): WidgetType | null {
+  const widget: unknown = decoration.spec.widget;
+  return widget instanceof LineStyleResetWidget ? widget.inner : null;
+}
+
+/**
  * Call this function to define a plugin that renders inline and block widgets
  * based on syntax nodes. Use it for a widget that can span line breaks; a
  * widget that is guaranteed to be inline-only belongs to `renderInlineWidgets`.

@@ -57,6 +57,18 @@ export interface EditorHost {
      * the document defines. They hold for this equation alone.
      */
     render(equation: string, element: HTMLElement, mode: MathMode, definitions?: string): void;
+    /**
+     * Typesets an equation that the page does not show, and keeps it at hand.
+     * The host keeps the `capacity` equations that were typeset, prepared or
+     * rendered last.
+     */
+    prepare(equation: string, mode: MathMode, definitions?: string): void;
+    readonly capacity: number;
+    /**
+     * Short pieces of work that only the first equation needs. The editor does
+     * them when it has shown its first page, before the author types one.
+     */
+    readonly warmUp: ReadonlyArray<() => void>;
     toHTML(equation: string, mode: MathMode, definitions?: string): string;
   };
 }
