@@ -484,23 +484,50 @@ export class LanguageDocument {
     );
   }
 
-  /** The text as the server formats it. The error of a refusal is that of the response. */
-  async format(): Promise<string> {
+  /**
+   * Gives `apply` the changes with which the server formats the text, as changes
+   * of the text that the document has at that moment: the author can type
+   * meanwhile. As in `formatDocument` of `@codemirror/lsp-client`, the edits
+   * move along with what the author types, and all of them are dropped when
+   * the author changed a place that one of them changes. The result says
+   * whether they applied. The error of a refusal is that of the response.
+   */
+  async format(apply: (changes: ChangeSet) => void): Promise<boolean> {
+    const { client } = this.workspace;
     this.sync();
-    const { text } = this;
-    const edits = await this.workspace.client.request<DocumentFormattingParams, TextEdit[] | null>(
-      "textDocument/formatting",
-      {
-        textDocument: { uri: this.uri },
-        options: { tabSize: 4, insertSpaces: true },
-      },
-    );
-    const changes = (edits ?? []).map(({ range, newText }) => ({
-      from: offsetAt(text, range.start),
-      to: offsetAt(text, range.end),
-      insert: newText,
-    }));
-    return ChangeSet.of(changes, text.length).apply(text).toString();
+    return await client.withMapping(async (mapping) => {
+      const { text } = this;
+      const edits = await client.request<DocumentFormattingParams, TextEdit[] | null>(
+        "textDocument/formatting",
+        {
+          textDocument: { uri: this.uri },
+          options: { tabSize: 4, insertSpaces: true },
+        },
+      );
+      if (this.closed) {
+        return false;
+      }
+      this.sync();
+      const typed = mapping.getMapping(this.uri);
+      if (typed === null) {
+        return false;
+      }
+      const ranges = (edits ?? []).map(({ range, newText }) => ({
+        from: offsetAt(text, range.start),
+        to: offsetAt(text, range.end),
+        insert: newText,
+      }));
+      if (ranges.some(({ from, to }) => typed.touchesRange(from, to) !== false)) {
+        return false;
+      }
+      const changes = ranges.map(({ from, to, insert }) => ({
+        from: typed.mapPos(from, 1),
+        to: typed.mapPos(to, -1),
+        insert,
+      }));
+      apply(ChangeSet.of(changes, this.text.length));
+      return true;
+    });
   }
 
   /** The completions at a place of the text that the document has now. */

@@ -9,27 +9,27 @@
  *
  * Description:     Locks the editor-side contract of the flowmark "Format
  *                  document" command against a REAL CodeMirror EditorView with
- *                  a REAL undo history: the injected formatter's output is
- *                  applied to the buffer as a SINGLE undo step, the caret is
- *                  preserved across flowmark's whitespace-only reflow (anchored
- *                  to the same non-whitespace character it preceded), and a
- *                  typed formatter failure leaves the document byte-identical
+ *                  a REAL undo history: the changes of the formatter are a
+ *                  SINGLE undo step apart from the typed text around them, the
+ *                  caret stays between the same two letters, and a typed
+ *                  formatter failure leaves the document byte-identical
  *                  rather than silently doing nothing. The formatter is
  *                  injected so this spec exercises the production transaction
  *                  path without reaching for uvx/flowmark or IPC; the
- *                  main-process service is proven separately.
+ *                  language server is proven separately.
  *
  * END HEADER
  */
 
 import { history, redo, undo } from "@codemirror/commands";
-import { EditorState } from "@codemirror/state";
+import { ChangeSet, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { strict as assert } from "assert";
 import {
   formatDocument,
   type MarkdownFormatter,
 } from "source/common/modules/markdown-editor/commands/format-document";
+import { formatChanges } from "source/common/util/text-changes";
 
 const views: EditorView[] = [];
 
@@ -40,14 +40,23 @@ function createEditor(doc: string, anchor = doc.length): EditorView {
   return view;
 }
 
-/** A formatter that returns fixed bytes, recording the input it received. */
-function fixedFormatter(formatted: string): { fn: MarkdownFormatter; seen: string[] } {
-  const seen: string[] = [];
-  const fn: MarkdownFormatter = async (text) => {
-    seen.push(text);
-    return { ok: true, formatted };
+/** A formatter that gives the edits from the text of the view to `formatted`. */
+function formatterTo(view: EditorView, formatted: string): MarkdownFormatter {
+  return async (_document, apply) => {
+    const text = view.state.doc.toString();
+    apply(ChangeSet.of(formatChanges(text, formatted), text.length));
+    return { ok: true, applied: true };
   };
-  return { fn, seen };
+}
+
+/** Types at the caret, as the input of a key does. */
+function type(view: EditorView, insert: string): void {
+  const { head } = view.state.selection.main;
+  view.dispatch({
+    changes: { from: head, insert },
+    selection: { anchor: head + insert.length },
+    userEvent: "input.type",
+  });
 }
 
 describe('Editor "Format document" command (issue #26)', function () {
@@ -57,26 +66,13 @@ describe('Editor "Format document" command (issue #26)', function () {
     }
   });
 
-  it("feeds the whole current buffer to the formatter and applies its output", async function () {
-    const doc = "The cat sat.  The dog ran.\n";
-    const formatted = "The cat sat.\nThe dog ran.\n";
-    const view = createEditor(doc);
-    const { fn, seen } = fixedFormatter(formatted);
-
-    const result = await formatDocument(view, fn);
-
-    assert.deepEqual(seen, [doc], "the formatter must receive exactly the current document text");
-    assert.equal(result.ok, true);
-    assert.equal(view.state.doc.toString(), formatted, "the buffer must hold the formatted bytes");
-  });
-
   it("applies the reformat as a SINGLE undo step that restores the original byte-identically", async function () {
     const doc = "The cat sat.  The dog ran.\n";
     const formatted = "The cat sat.\nThe dog ran.\n";
     const view = createEditor(doc);
-    const { fn } = fixedFormatter(formatted);
 
-    await formatDocument(view, fn);
+    const result = await formatDocument(view, formatterTo(view, formatted));
+    assert.equal(result.ok, true);
     assert.equal(view.state.doc.toString(), formatted);
 
     assert.equal(undo(view), true, "one undo must be available");
@@ -92,22 +88,47 @@ describe('Editor "Format document" command (issue #26)', function () {
     assert.equal(view.state.doc.toString(), formatted, "redo must reapply the reformat");
   });
 
-  it("preserves the caret across a whitespace-only reflow (anchored to the same word)", async function () {
-    // Caret sits immediately before "dog" (a non-whitespace boundary).
-    const doc = "The cat sat.  The dog ran.\n";
-    const caret = doc.indexOf("dog");
-    const formatted = "The cat sat.\nThe dog ran.\n";
-    const view = createEditor(doc, caret);
-    const { fn } = fixedFormatter(formatted);
+  it("is an undo step apart from the letters typed before and after it (#338)", async function () {
+    const view = createEditor("The cat sat.  The dog");
+    type(view, " ran");
+    await formatDocument(view, formatterTo(view, "The cat sat.\nThe dog ran"));
+    type(view, " off");
 
-    await formatDocument(view, fn);
+    const texts: string[] = [];
+    while (undo(view)) {
+      texts.push(view.state.doc.toString());
+    }
+    assert.deepEqual(texts, [
+      "The cat sat.\nThe dog ran",
+      "The cat sat.  The dog ran",
+      "The cat sat.  The dog",
+    ]);
+  });
 
-    const newCaret = view.state.selection.main.head;
-    assert.equal(
-      view.state.doc.sliceString(newCaret, newCaret + 3),
-      "dog",
-      "the caret must still sit immediately before the same word after reflow",
-    );
+  it("keeps the caret between the same two letters, also when the format adds other characters (#338)", async function () {
+    const doc = "The cat  sat.  The dog ran.\n\n|a|b|\n|--|--|\n|x|y|\n\nLast line here";
+    const formatted =
+      "The cat sat.\nThe dog ran.\n\n| a | b |\n| --- | --- |\n| x | y |\n\nLast line here\n";
+    for (const [before, after] of [
+      ["The cat", "  sat."],
+      ["sat.  The ", "dog"],
+      ["The d", "og ran"],
+      ["|x", "|y|"],
+      ["Last li", "ne here"],
+      ["Last line here", ""],
+    ]) {
+      const caret = doc.indexOf(before + after) + before.length;
+      const view = createEditor(doc, caret);
+      await formatDocument(view, formatterTo(view, formatted));
+      assert.equal(view.state.doc.toString(), formatted);
+      const { head } = view.state.selection.main;
+      const letters = (text: string): string => text.replaceAll(/[\s|-]/gu, "");
+      assert.equal(
+        letters(formatted.slice(0, head)),
+        letters(doc.slice(0, caret)),
+        `the caret after "${before}"`,
+      );
+    }
   });
 
   it("leaves the document untouched and creates no undo step when the formatter reports it is absent", async function () {
@@ -121,14 +142,11 @@ describe('Editor "Format document" command (issue #26)', function () {
 
     const result = await formatDocument(view, absent);
 
-    assert.equal(result.ok, false);
-    if (!result.ok) {
-      assert.equal(
-        result.kind,
-        "flowmark-absent",
-        "the typed failure must be surfaced, not swallowed",
-      );
-    }
+    assert.deepEqual(
+      result,
+      { ok: false, kind: "flowmark-absent", message: "flowmark not found" },
+      "the typed failure must be surfaced, not swallowed",
+    );
     assert.equal(view.state.doc.toString(), doc, "a failed format must not mutate the buffer");
     assert.equal(undo(view), false, "a failed format must not push an undo step");
   });
@@ -136,9 +154,8 @@ describe('Editor "Format document" command (issue #26)', function () {
   it("does not push an undo step when the formatted output is identical to the buffer", async function () {
     const doc = "Already normalized.\n";
     const view = createEditor(doc);
-    const { fn } = fixedFormatter(doc);
 
-    const result = await formatDocument(view, fn);
+    const result = await formatDocument(view, formatterTo(view, doc));
 
     assert.equal(result.ok, true);
     assert.equal(view.state.doc.toString(), doc);

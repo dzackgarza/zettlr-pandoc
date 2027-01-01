@@ -16,8 +16,8 @@
  */
 
 import { strictEqual } from "node:assert";
-import { Text } from "@codemirror/state";
-import { boundedChangesBetween } from "@common/util/text-changes";
+import { ChangeSet, Text } from "@codemirror/state";
+import { boundedChangesBetween, formatChanges } from "@common/util/text-changes";
 
 /** A document of `count` paragraphs with a blank line between them. */
 function paragraphs(count: number, label: string): string[] {
@@ -83,5 +83,41 @@ describe("the changes between two texts of a document", function () {
     const changes = boundedChangesBetween(paragraphs(4000, "Paragraph").join("\n"), after);
     strictEqual(changes.mapPos(place), 0);
     strictEqual(changes.newLength, after.length);
+  });
+});
+
+describe("The changes of a format", function () {
+  const applied = (before: string, after: string): string =>
+    ChangeSet.of(formatChanges(before, after), before.length)
+      .apply(Text.of(before.split("\n")))
+      .toString();
+
+  it("change the blanks and markers between the words, and no word", function () {
+    const before = "*   a  list\n*   item\n\nA line.  Another one.\n";
+    const after = "* a list\n\n* item\n\nA line.\nAnother one.\n";
+    strictEqual(applied(before, after), after);
+    for (const { from, to } of formatChanges(before, after)) {
+      strictEqual(/[\p{L}\p{N}]/u.test(before.slice(from, to)), false, before.slice(from, to));
+    }
+  });
+
+  it("leave a place beside a word at that word", function () {
+    const before = "| a | b |\n|--|--|\n| one | two |\n\nLast paragraph here one\n";
+    const after = "| a | b |\n| --- | --- |\n| one | two |\n\nLast paragraph here one\n";
+    const changes = ChangeSet.of(formatChanges(before, after), before.length);
+    for (const word of ["one |", "two", "Last", "graph", "one\n"]) {
+      strictEqual(changes.mapPos(before.indexOf(word)), after.indexOf(word), word);
+    }
+  });
+
+  it("give the whole result for a text that has no words in common", function () {
+    for (const [before, after] of [
+      ["", "one\n"],
+      ["one two", ""],
+      ["1. a\n1. b\n", "1. a\n2. b\n"],
+      ["***\n", "---\n"],
+    ]) {
+      strictEqual(applied(before, after), after);
+    }
   });
 });

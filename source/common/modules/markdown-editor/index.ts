@@ -1622,8 +1622,9 @@ export default class MarkdownEditor extends EventEmitter implements EditorDocume
 
   /**
    * Formats the current document with the injected formatter (issue #26),
-   * applying the result as a single, cursor-preserving undo step. A typed
-   * failure leaves the buffer untouched and is returned to the caller — the
+   * applying the result as a single undo step that keeps the caret and what
+   * the author types meanwhile at their place in the text. A typed failure
+   * leaves the buffer untouched and is returned to the caller — the
    * renderer surfaces it. The formatter is injected so this class (part of the
    * shared editor core) shows no message of its own.
    *

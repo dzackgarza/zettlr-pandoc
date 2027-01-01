@@ -8,25 +8,26 @@
  * License:         GNU GPL v3
  *
  * Description:     The production MarkdownFormatter asks the language server
- *                  for the formatted text of the document, and a helper
- *                  surfaces a typed failure as a toast (never a silent
+ *                  for the changes that format the document, and helpers
+ *                  surface a typed failure as a toast (never a silent
  *                  no-op).
  *
  * END HEADER
  */
 
+import { trans } from "@common/i18n-renderer";
 import { formattingFailureOf } from "@common/language-server/formatting-failure";
 import showToast from "@common/util/show-toast";
 import { type FormatResult, type MarkdownFormatter } from "./format-document";
 
 /** The production formatter for the document at `path`. */
 export function ipcMarkdownFormatter(path: string): MarkdownFormatter {
-  return async (_text, document) => {
+  return async (document, apply) => {
     if (document === null) {
       throw new Error(`The language server does not have ${path}`);
     }
     try {
-      return { ok: true, formatted: await document.format() };
+      return { ok: true, applied: await document.format(apply) };
     } catch (error) {
       const failure = formattingFailureOf(error);
       if (failure === undefined) {
@@ -37,8 +38,16 @@ export function ipcMarkdownFormatter(path: string): MarkdownFormatter {
   };
 }
 
-/** Surfaces a failed format to the user as a toast; a success is silent. */
+/** Tells the author who asked for a format why the text stays as it is. */
 export function surfaceFormatResult(result: FormatResult): void {
+  surfaceFormatFailure(result);
+  if (result.ok && !result.applied) {
+    showToast(trans("The text changed while it was being formatted. Format it again."), "info");
+  }
+}
+
+/** Surfaces a failed format to the user as a toast. */
+export function surfaceFormatFailure(result: FormatResult): void {
   if (result.ok) {
     return;
   }

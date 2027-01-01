@@ -24,6 +24,7 @@ import { md2html } from "@dzack/pandoc-editor/markdown-utils/index";
 import { texCommandsAt } from "@dzack/pandoc-editor/util/document-tex-commands";
 import { documentOf } from "../plugins/editor-document";
 import { configField } from "./configuration";
+import { keepSelection } from "./kept-selection";
 
 /**
  * Copies whatever is currently selected into the clipboard as HTML (with plain
@@ -70,13 +71,18 @@ export function copyAsHTML(view: EditorView): void {
  * @param   {EditorView}  view  The view
  */
 export function pasteAsPlain(view: EditorView): void {
-  const document = documentOf(view);
-  navigator.clipboard
-    .readText()
-    .then((text) => {
-      if (text !== "") {
-        document.dispatch(document.state.replaceSelection(text), { scrollIntoView: true });
+  const place = keepSelection(documentOf(view));
+  navigator.clipboard.readText().then(
+    (text) => {
+      if (text === "") {
+        place.release();
+      } else {
+        place.replace(text, { userEvent: "input.paste", scrollIntoView: true });
       }
-    })
-    .catch((err) => reportError(err));
+    },
+    (err) => {
+      place.release();
+      reportError(err);
+    },
+  );
 }

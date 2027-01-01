@@ -9,15 +9,21 @@
  *
  * Description:     The edits with which Flowmark formats the text of a
  *                  document. The status bar lists the format while it runs,
- *                  because it can hold a save. A failure of Flowmark is the
- *                  error of the response, with its kind.
+ *                  because it can hold a save. Flowmark answers with one
+ *                  edit of the whole text; the answer here has the smallest
+ *                  edits, so that they leave alone what the author types
+ *                  meanwhile. A failure of Flowmark is the error of the
+ *                  response, with its kind.
  *
  * END HEADER
  */
 
+import { ChangeSet } from "@codemirror/state";
 import { trans } from "@common/i18n-main";
 import { pathOfFileUri } from "@common/language-server/file-uri";
 import type { FormattingFailure } from "@common/language-server/formatting-failure";
+import { offsetAt, rangeAt } from "@common/language-server/positions";
+import { formatChanges } from "@common/util/text-changes";
 import path from "path";
 import {
   type FormattingOptions,
@@ -52,7 +58,16 @@ export async function formatDocument(
       { timeoutMs: config.get().editor.formatTimeoutMs, signal },
     );
     task.settle();
-    return edits;
+    const changes = edits.map(({ range, newText }) => ({
+      from: offsetAt(text, range.start),
+      to: offsetAt(text, range.end),
+      insert: newText,
+    }));
+    const formatted = ChangeSet.of(changes, text.length).apply(text);
+    return formatChanges(text.toString(), formatted.toString()).map(({ from, to, insert }) => ({
+      range: rangeAt(text, from, to),
+      newText: insert,
+    }));
   } catch (error) {
     if (signal.aborted) {
       task.settle();

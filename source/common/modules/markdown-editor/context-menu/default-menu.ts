@@ -14,6 +14,7 @@
  */
 
 import { type Diagnostic, forEachDiagnostic, setDiagnostics } from "@codemirror/lint";
+import { EditorSelection } from "@codemirror/state";
 import { type EditorView } from "@codemirror/view";
 import { editMenuItems, editorCommandMenuItems } from "@common/commands/editing-menu-items";
 import { trans } from "@common/i18n-renderer";
@@ -32,6 +33,7 @@ import {
 } from "../diagnostics/language-tool-state";
 import { documentOf } from "../plugins/editor-document";
 import { copyAsHTML, pasteAsPlain } from "../util/copy-paste-cut";
+import { keepSelection } from "../util/kept-selection";
 import { editorCommandItem, roleItem, tableSubmenu, viewItem } from "./menu-accelerator";
 import { getTransformSubmenu } from "./transform-items";
 
@@ -203,6 +205,13 @@ export async function defaultMenu(
     });
   }
 
+  // The word stays the one that a suggestion replaces, also when the text
+  // changes before the author chooses.
+  const word =
+    diagnostic === undefined
+      ? undefined
+      : keepSelection(documentOf(view), EditorSelection.single(diagnostic.from, diagnostic.to));
+  let wordAtChoice: EditorSelection | undefined;
   if (diagnostic !== undefined) {
     misspelledWord = view.state.sliceDoc(diagnostic.from, diagnostic.to);
   }
@@ -227,12 +236,14 @@ export async function defaultMenu(
       type: "normal",
       label: suggestion,
       action() {
-        if (diagnostic === undefined) {
-          console.warn("Could not apply suggestion: No diagnostic found");
+        if (wordAtChoice === undefined) {
           return;
         }
 
-        const { from, to } = diagnostic;
+        const { from, to } = wordAtChoice.main;
+        if (view.state.sliceDoc(from, to) !== misspelledWord) {
+          return; // The word is not there any more
+        }
         view.dispatch({
           changes: { from, to, insert: suggestion },
           selection: { anchor: from + suggestion.length },
@@ -332,6 +343,7 @@ export async function defaultMenu(
   }
 
   showPopupMenu(coords, tpl, undefined, (chose) => {
+    wordAtChoice = word?.release();
     if (!chose) {
       unselect(view, pointed);
     }

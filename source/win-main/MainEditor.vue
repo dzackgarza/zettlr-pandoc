@@ -134,6 +134,7 @@ import { languageClient } from "@common/modules/language-client";
 import MarkdownEditor from "@common/modules/markdown-editor";
 import {
   ipcMarkdownFormatter,
+  surfaceFormatFailure,
   surfaceFormatResult,
 } from "@common/modules/markdown-editor/commands/format-document-ipc";
 import { runRegisteredEditorCommand } from "@common/modules/markdown-editor/commands/registered-commands";
@@ -567,13 +568,15 @@ const stopShortcuts = onWindowShortcut((command) => {
     // other edits of the buffer, so the file gets the formatted bytes.
     //
     // A formatter that reports a typed failure (flowmark absent, bad exit) left
-    // the buffer untouched, surfaceFormatResult tells the author why, and the
-    // save proceeds on the unchanged text.
+    // the buffer untouched, surfaceFormatFailure tells the author why, and the
+    // save proceeds on the unchanged text. So does a save whose text the author
+    // changed meanwhile at a place that the format changes, as in VS Code: the
+    // next save formats it.
     if (configStore.config.editor.formatOnSave && hasMarkdownExt(path)) {
       editor
         .runFormatter(ipcMarkdownFormatter(path))
         .then((result) => {
-          surfaceFormatResult(result);
+          surfaceFormatFailure(result);
           doSave();
         })
         .catch((e) => {

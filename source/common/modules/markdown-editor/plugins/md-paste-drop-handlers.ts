@@ -14,6 +14,7 @@
  * END HEADER
  */
 
+import { EditorSelection } from "@codemirror/state";
 import { type DOMEventHandlers } from "@codemirror/view";
 import { workspaceService } from "@common/modules/workspace-service";
 import { changeDocuments } from "@common/util/change-documents";
@@ -28,10 +29,42 @@ import {
 } from "@dzack/pandoc-editor/util/renderer-path-polyfill";
 import { configField } from "../util/configuration";
 import { typedPlace } from "../util/construct-at";
+import { type KeptSelection, keepSelection } from "../util/kept-selection";
 import { normalizePathForInsertion, saveClipboardImage } from "../util/save-clipboard-image";
 import { documentOf } from "./editor-document";
 
 const ipcRenderer = window.ipc;
+
+/**
+ * Writes what the author pasted or dropped, one below the other, once all of
+ * it is there. An image that the author does not save is left out.
+ */
+function insertLines(
+  place: KeptSelection,
+  lines: ReadonlyArray<string | Promise<string | undefined>>,
+  userEvent: string,
+): void {
+  Promise.allSettled(lines)
+    .then((results) => {
+      const insertions: string[] = [];
+      for (const result of results) {
+        if (result.status === "rejected") {
+          reportError(result.reason);
+        } else if (result.value !== undefined) {
+          insertions.push(result.value);
+        }
+      }
+      if (insertions.length === 0) {
+        place.release();
+      } else {
+        place.replace(insertions.join("\n"), {
+          userEvent,
+          scrollIntoView: userEvent === "input.paste",
+        });
+      }
+    })
+    .catch((err) => reportError(err));
+}
 
 /**
  * These handlers hook into the editor and attempt to intercept events that need
@@ -84,9 +117,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
     const textIntention = data.types.includes("text/plain");
     const basePath = pathDirname(view.state.field(configField).metadata.path);
 
-    const document = documentOf(view);
-    const insertions: string[] = [];
-    const allPromises: Array<Promise<void>> = [];
+    const insertions: Array<string | Promise<string | undefined>> = [];
     if (textIntention && data.types.includes("text/html")) {
       // The user intends to paste text, and there is formatted HTML in the
       // clipboard that we need to turn into HTML.
@@ -94,21 +125,22 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
       const { boldFormatting, italicFormatting } = view.state.field(configField);
       const emphasis = italicFormatting;
       const strong = boldFormatting.includes("*") ? "*" : "_";
-      const promise = html2md(html, true, { emphasis, strong })
-        .then((md) => {
-          insertions.push(md);
-        })
-        .catch((err) => {
-          reportError(err);
-          // On error, fall back to the plain text
-          insertions.push(data.getData("text/plain"));
-        });
-      allPromises.push(promise);
+      insertions.push(
+        html2md(html, true, { emphasis, strong }).then(
+          // The Markdown is a whole file, whose line end is not part of the
+          // pasted text: what follows the text stays on its line.
+          (md) => md.replace(/\n$/u, ""),
+          (err) => {
+            reportError(err);
+            // On error, fall back to the plain text
+            return plain;
+          },
+        ),
+      );
     } else if (textIntention) {
       // The user intends to paste text, but there's only plain text in the
       // clipboard.
-      const text = data.getData("text/plain");
-      insertions.push(text);
+      insertions.push(plain);
     } else {
       // The user intends to paste an image or a series of files
       for (const file of data.files) {
@@ -118,18 +150,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
             // This image resides only within the clipboard, so prompt the user
             // to save it down. The command will already wrap everything into
             // `![]()`.
-            allPromises.push(
-              new Promise((resolve, reject) => {
-                saveClipboardImage(basePath, file, file.name)
-                  .then((tag) => {
-                    if (tag !== undefined) {
-                      insertions.push(tag);
-                    }
-                    resolve();
-                  })
-                  .catch((err) => reject(err));
-              }),
-            );
+            insertions.push(saveClipboardImage(basePath, file, file.name));
           } else {
             // The file object points to an existing image on disk, so we can
             // directly insert a (relative) path to the image
@@ -141,14 +162,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
       }
     }
 
-    Promise.allSettled(allPromises)
-      .then(() => {
-        // After all promises have been resolved or rejected, the
-        // insertions array will contain everything we have to paste.
-        const transaction = document.state.replaceSelection(insertions.join("\n"));
-        document.dispatch(transaction);
-      })
-      .catch((err) => reportError(err));
+    insertLines(keepSelection(documentOf(view)), insertions, "input.paste");
 
     return true;
   },
@@ -182,8 +196,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
 
     // First: Do we have a fileList of files to drop here?
     if (dataTransfer.files.length > 0) {
-      const allPromises: Promise<void>[] = [];
-      const insertions: string[] = [];
+      const insertions: Array<string | Promise<string | undefined>> = [];
       // We have a list of files being dropped onto the editor --> handle them
       for (const file of dataTransfer.files) {
         const filePath = window.getPathForFile(file);
@@ -194,18 +207,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
           insertions.push(`![${file.name}](${relativePath(cwd, filePath)})`);
         } else if (isImage && filePath === undefined) {
           // It's an image --> offer to save
-          allPromises.push(
-            new Promise((resolve, reject) => {
-              saveClipboardImage(cwd, file, file.name)
-                .then((tag) => {
-                  if (tag !== undefined) {
-                    insertions.push(tag);
-                  }
-                  resolve();
-                })
-                .catch((err) => reject(err));
-            }),
-          );
+          insertions.push(saveClipboardImage(cwd, file, file.name));
         } else if (hasMdOrCodeExt(file.name) && filePath !== undefined) {
           // TODO: We should absolutely here provide the leafId, because
           // otherwise main will simply decide for us instead of us telling
@@ -225,11 +227,7 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
         }
       }
 
-      Promise.allSettled(allPromises)
-        .then(() => {
-          document.dispatch({ changes: { from: pos, insert: insertions.join("\n") } });
-        })
-        .catch((err) => reportError(err));
+      insertLines(keepSelection(document, EditorSelection.single(pos)), insertions, "input.drop");
 
       return true;
     } else if (zettlrFile !== "") {
@@ -245,17 +243,16 @@ export const mdPasteDropHandlers: DOMEventHandlers<void> = {
         // A workspace document gets the wikilink of the link index, the
         // shortest path suffix that names it alone. A document outside every
         // workspace has no wikilink name, so it gets a Markdown link.
-        workspaceService
+        const link = workspaceService
           .invoke("workspace-links", {
             command: "written-targets",
             payload: { filePaths: [data.path] },
           })
           .then((targets) => {
             const target: string | undefined = targets[data.path];
-            const insert = target === undefined ? `[${name}](${pathToInsert})` : `[[${target}]]`;
-            document.dispatch({ changes: { from: pos, insert } });
-          })
-          .catch((err) => reportError(err));
+            return target === undefined ? `[${name}](${pathToInsert})` : `[[${target}]]`;
+          });
+        insertLines(keepSelection(document, EditorSelection.single(pos)), [link], "input.drop");
       } else if (data.type === "code") {
         // Insert as Md link
         view.dispatch({ changes: { from: pos, insert: `[${name}](${pathToInsert})` } });

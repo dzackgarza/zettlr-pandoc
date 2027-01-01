@@ -133,6 +133,47 @@ describe("The language server", function () {
     rmSync(directory, { recursive: true });
   });
 
+  describe("a format while the author types", function () {
+    afterEach(async () => await service.flowmark.shutdown());
+
+    const text =
+      "A  line   with blanks.\n\n| a | b |\n|--|--|\n| one | two |\n\nThe last paragraph\n";
+    const formatted =
+      "A line with blanks.\n\n| a | b |\n| --- | --- |\n| one | two |\n\nThe last paragraph\n";
+
+    /** Formats the text, in which `type` puts a word during the format. */
+    async function format(at: string, word: string) {
+      const client = new LanguageClient((take) => take(connect()));
+      const document = open(client, "a.md", text);
+      let from = text.indexOf(at) + at.length;
+      const applied = document.languageDocument?.format((changes) => {
+        document.dispatch({ changes, userEvent: "format" });
+      });
+      for (const letter of word) {
+        document.dispatch({
+          changes: { from, insert: letter },
+          selection: { anchor: from + 1 },
+          userEvent: "input.type",
+        });
+        from++;
+      }
+      return { applied: await applied, state: document.state };
+    }
+
+    it("keeps each letter and the caret at their place", async function () {
+      const { applied, state } = await format("last paragraph", " of it");
+      assert.equal(applied, true);
+      assert.equal(state.doc.toString(), formatted.replace("paragraph", "paragraph of it"));
+      assert.ok(state.sliceDoc(0, state.selection.main.head).endsWith("paragraph of it"));
+    });
+
+    it("changes nothing when the author wrote where the format changes the text", async function () {
+      const { applied, state } = await format("A ", "long");
+      assert.equal(applied, false);
+      assert.equal(state.doc.toString(), text.replace("A  line", "A long line"));
+    });
+  });
+
   it("gives the headings that the syntax tree of the editor has", async function () {
     const source =
       "# One {#first}\n\n### Deep\n\ntext\n\n## Two\n\nSetext\n======\n\n::: {.x}\n\n## In a div\n\n:::\n";

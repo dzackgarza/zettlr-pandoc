@@ -17,7 +17,7 @@
  */
 
 import { ChangeSet } from "@codemirror/state";
-import { type ChangeObject, diffChars, diffLines } from "diff";
+import { type ChangeObject, diffArrays, diffChars, diffLines } from "diff";
 
 interface TextChange {
   from: number;
@@ -25,7 +25,7 @@ interface TextChange {
   insert?: string;
 }
 
-/** A change with its range and its text. */
+/** A part of a text and what stands there instead. */
 export type ReplacedText = Required<TextChange>;
 
 /**
@@ -40,6 +40,13 @@ const MAX_LINE_EDITS = 1000;
  * in the replaced runs of lines; 500 take about 20 ms.
  */
 const MAX_CHARACTER_EDITS = 500;
+
+/**
+ * The diff of a format gives up above this number of changed words. A format
+ * keeps the words, apart from the numbers of an ordered list; 4000 take about
+ * 1 s.
+ */
+const MAX_WORD_EDITS = 4000;
 
 /** The changes of a diff whose first part starts at `start`. */
 function changesOfDiff(parts: Array<ChangeObject<string>>, start: number): TextChange[] {
@@ -120,4 +127,92 @@ export function boundedChangesBetween(before: string, after: string): ChangeSet 
     index += 1;
   }
   return ChangeSet.of(changes, before.length);
+}
+
+interface Word {
+  text: string;
+  from: number;
+  to: number;
+}
+
+/** The runs of letters and digits in a text. */
+function wordsOf(text: string): Word[] {
+  return Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+/gu), ({ 0: word, index }) => ({
+    text: word,
+    from: index,
+    to: index + word.length,
+  }));
+}
+
+/** One change of `before` from `from` to `to`, without the characters that stay at its ends. */
+function trimmedChange(before: string, from: number, to: number, insert: string): ReplacedText {
+  let start = 0;
+  const shorter = Math.min(to - from, insert.length);
+  while (start < shorter && before[from + start] === insert[start]) {
+    start++;
+  }
+  let end = 0;
+  while (end < shorter - start && before[to - end - 1] === insert[insert.length - end - 1]) {
+    end++;
+  }
+  return { from: from + start, to: to - end, insert: insert.slice(start, insert.length - end) };
+}
+
+/**
+ * The smallest edits that take a text to what a formatter made of it, as
+ * `computeMoreMinimalEdits` of VS Code gives them for an answer that replaces
+ * the whole text. A formatter keeps the words and changes the blanks and the
+ * markers between them, so the words of both texts are aligned, and what
+ * stands between two words that stay is one edit when it changed. A position
+ * beside a word maps through the edits to the same place beside the word.
+ */
+export function formatChanges(before: string, after: string): ReplacedText[] {
+  if (before === after) {
+    return [];
+  }
+  const old = wordsOf(before);
+  const formatted = wordsOf(after);
+  const parts = diffArrays(old, formatted, {
+    comparator: (left, right) => left.text === right.text,
+    maxEditLength: MAX_WORD_EDITS,
+  });
+  if (parts === undefined) {
+    return changeListOf(boundedChangesBetween(before, after));
+  }
+
+  const changes: ReplacedText[] = [];
+  let oldEnd = 0;
+  let formattedEnd = 0;
+  const changeUpTo = (oldStart: number, formattedStart: number): void => {
+    const insert = after.slice(formattedEnd, formattedStart);
+    if (before.slice(oldEnd, oldStart) !== insert) {
+      changes.push(trimmedChange(before, oldEnd, oldStart, insert));
+    }
+  };
+  let oldIndex = 0;
+  let formattedIndex = 0;
+  for (const { added, removed, count } of parts) {
+    if (added || removed) {
+      oldIndex += removed ? count : 0;
+      formattedIndex += added ? count : 0;
+      continue;
+    }
+    for (let word = 0; word < count; word++) {
+      const oldWord = old[oldIndex++];
+      const formattedWord = formatted[formattedIndex++];
+      changeUpTo(oldWord.from, formattedWord.from);
+      oldEnd = oldWord.to;
+      formattedEnd = formattedWord.to;
+    }
+  }
+  changeUpTo(before.length, after.length);
+  return changes;
+}
+
+function changeListOf(changes: ChangeSet): ReplacedText[] {
+  const list: ReplacedText[] = [];
+  changes.iterChanges((from, to, _fromB, _toB, insert) => {
+    list.push({ from, to, insert: insert.toString() });
+  });
+  return list;
 }

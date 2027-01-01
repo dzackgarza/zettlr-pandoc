@@ -203,6 +203,27 @@ describe("assembled app: the format of a document (#47)", function () {
       .locator('.editor-pane [role="tab"].modified')
       .waitFor({ state: "detached", timeout: 20_000 });
   });
+
+  for (const [name, ask] of [
+    ["the key", async (page: Page) => await page.keyboard.press("Control+Alt+l")],
+    ["a save", saveFromMenu],
+  ] as const) {
+    it(`keeps each letter typed during the format after ${name} (#338)`, async function () {
+      const activePage = requireInitialized(page, "The editor page must be initialized");
+      await activePage.locator(".cm-content").click();
+      await activePage.keyboard.press("Control+a");
+      await activePage.keyboard.insertText(UNFORMATTED);
+      assert.equal(await editorText(activePage), UNFORMATTED);
+      await activePage.keyboard.press("Control+Home");
+      await activePage.keyboard.press("End");
+
+      await ask(activePage);
+      await activePage.keyboard.type(" and the codes of each of them", { delay: 20 });
+
+      const expected = FORMATTED.replace("# Lattices", "# Lattices and the codes of each of them");
+      assert.equal(await editorTextOnceItIs(activePage, expected), expected);
+    });
+  }
 });
 
 describe("assembled app: a format that does not finish in its time (#47)", function () {

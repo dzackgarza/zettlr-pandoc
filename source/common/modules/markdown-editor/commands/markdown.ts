@@ -23,6 +23,7 @@ import {
 } from "@dzack/pandoc-editor/util/parse-pandoc-attributes";
 import { documentOf } from "../plugins/editor-document";
 import { configField, configUpdateEffect } from "../util/configuration";
+import { keepSelection } from "../util/kept-selection";
 import { nodeInSelection } from "../util/node-in-selection";
 import { toggleInlineMarkup } from "./inline-markup";
 
@@ -52,15 +53,14 @@ const urlRE =
  */
 function insertLinkOrImage(target: EditorView, type: "link" | "image"): void {
   const pre = type === "image" ? "!" : "";
-  const document = documentOf(target);
+  const place = keepSelection(documentOf(target));
 
-  navigator.clipboard
-    .readText()
-    .then((contents) => {
+  navigator.clipboard.readText().then(
+    (contents) => {
       const url = urlRE.test(contents) ? contents : "";
 
-      const transaction = document.state.changeByRange(({ from, to }) => {
-        const title = document.state.sliceDoc(from, to);
+      place.change(({ from, to }, state) => {
+        const title = state.sliceDoc(from, to);
         // Where do we need to put the cursor?
         let offset = 1;
         if (title.length > 0 && url.length > 0) {
@@ -78,10 +78,12 @@ function insertLinkOrImage(target: EditorView, type: "link" | "image"): void {
           range: EditorSelection.cursor(from + offset),
         };
       });
-
-      document.dispatch(transaction);
-    })
-    .catch((err) => reportError(err));
+    },
+    (err) => {
+      place.release();
+      reportError(err);
+    },
+  );
 }
 
 /**

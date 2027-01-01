@@ -130,8 +130,14 @@
   ([§28](multi-document-edits.md)).
 - **Formatting is `textDocument/formatting`.** The server passes the text and
   the settings of the app on to the language server of Flowmark
-  (`source/workspace-service/flowmark`), which answers with one edit. A
-  failure is an error answer that carries its kind
+  (`source/workspace-service/flowmark`), which answers with one edit of the
+  whole text. The server makes the smallest edits of it, between the words
+  (`formatChanges`), as VS Code does (`computeMoreMinimalEdits`). The author
+  types on meanwhile: `LanguageDocument.format` moves the edits along with the
+  typing, and drops all of them when the author changed a place that one of
+  them changes, as `formatDocument` of `@codemirror/lsp-client` does. So the
+  letters and the caret stay between the same two letters. A failure is an
+  error answer that carries its kind
   (`source/common/language-server/formatting-failure.ts`).
 - **The tags have one owner**, `WorkspaceTags`
   (`source/workspace-service/tags`), which also has the colours and the
