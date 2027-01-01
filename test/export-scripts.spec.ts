@@ -90,7 +90,7 @@ describe("Pipeline-integrated export scripts", function () {
     const { engine, post } = item;
     assert.ok(engine.kind === "pandoc" && post !== undefined, "the item has a base and a command");
 
-    const output = await runScriptExport(options, [inputFile], ctx, engine, post);
+    const output = await runScriptExport(options, [inputFile], ctx, engine, post, directory);
 
     assert.strictEqual(output.code, 0);
     const target = path.join(directory, "input.txt");

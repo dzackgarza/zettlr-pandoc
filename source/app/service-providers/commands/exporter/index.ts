@@ -131,6 +131,31 @@ export async function makeExport(
   resolveWikilinks: ResolveWikilinks,
   workspaceService: Pick<WorkspaceServiceProvider, "invoke">,
 ): Promise<ExporterOutput> {
+  // Two exports can run at the same time, so each has a folder of its own for
+  // the files that it writes on the way, and removes it.
+  const scratch = await fs.mkdtemp(path.join(app.getPath("temp"), "zettlr-export-"));
+  return await runExport(
+    options,
+    logger,
+    config,
+    assets,
+    resolveWikilinks,
+    workspaceService,
+    scratch,
+  ).finally(async () => {
+    await fs.rm(scratch, { recursive: true });
+  });
+}
+
+async function runExport(
+  options: ExporterOptions,
+  logger: LogProvider,
+  config: ConfigProvider,
+  assets: AssetsProvider,
+  resolveWikilinks: ResolveWikilinks,
+  workspaceService: Pick<WorkspaceServiceProvider, "invoke">,
+  scratch: string,
+): Promise<ExporterOutput> {
   // The text of each document. Pandoc resolves relative resources against
   // its working directory, not against the folder of an input.
   const inputFiles = options.sourceFiles.map((file) => file.textFile);
@@ -185,7 +210,7 @@ export async function makeExport(
           config.get().export.filters,
         ),
         await bibliography(),
-        app.getPath("temp"),
+        scratch,
         math,
         assets.exportRevealJsDirectory,
         options.defaultsOverride,
@@ -214,7 +239,7 @@ export async function makeExport(
     case "pandoc":
       return post === undefined
         ? await PLUGINS.pandoc(options, inputFiles, ctx)
-        : await runScriptExport(options, inputFiles, ctx, engine, post);
+        : await runScriptExport(options, inputFiles, ctx, engine, post, scratch);
   }
 }
 

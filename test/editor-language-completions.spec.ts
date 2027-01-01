@@ -176,7 +176,8 @@ describe("LaTeX/TikZ completion sources", function () {
     assert.equal(typeof macro.info, "function");
     const info = (macro.info as (completion: typeof macro) => Node)(macro);
     assert.equal(expansionIn(info), "#1\\otimes#2");
-    assert.match(info.textContent ?? "", /\\pair\{\$\{1\}\}\{\$\{2\}\}/u);
+    // The panel names what comes into the text, without the marks of its fields.
+    assert.match(info.textContent ?? "", /Inserts\\pair\{\}\{\}$/u);
   });
 
   it("offers ordinary LaTeX, TikZ grammar commands, and template-owned macros inside TikZ", async function () {

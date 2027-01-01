@@ -18,7 +18,6 @@
 
 import { WRITER2EXT } from "@common/pandoc-util/pandoc-maps";
 import { parseReaderWriter } from "@common/pandoc-util/parse-reader-writer";
-import os from "os";
 import path from "path";
 import sanitize from "sanitize-filename";
 import type { ExportEngine, PostStage } from "./export-items";
@@ -37,6 +36,7 @@ import type { ExporterAPI, ExporterOptions, ExporterOutput } from "./types";
  * @param   {ExporterAPI}      ctx          Writes the defaults and runs Pandoc
  * @param   {ExportEngine}     engine       The Pandoc engine of the item
  * @param   {PostStage}        post         The command of the item
+ * @param   {string}           scratch      The folder of this export for the file of Pandoc
  */
 export async function runScriptExport(
   options: ExporterOptions,
@@ -44,6 +44,7 @@ export async function runScriptExport(
   ctx: ExporterAPI,
   engine: Extract<ExportEngine, { kind: "pandoc" }>,
   post: PostStage,
+  scratch: string,
 ): Promise<ExporterOutput> {
   const firstName = path.basename(options.sourceFiles[0].name, options.sourceFiles[0].ext);
   const title =
@@ -54,7 +55,7 @@ export async function runScriptExport(
   // The extension of the intermediate file follows the writer of the engine.
   const baseWriter = parseReaderWriter(engine.writer).name;
   const intermediateExt = WRITER2EXT[baseWriter] ?? baseWriter;
-  const intermediate = path.join(os.tmpdir(), `${title}.intermediate.${intermediateExt}`);
+  const intermediate = path.join(scratch, `${title}.intermediate.${intermediateExt}`);
 
   // 1. Pandoc writes the intermediate file with the defaults file of the engine.
   const defaultsFile = await ctx.writeDefaults(engine.defaultsFile, {

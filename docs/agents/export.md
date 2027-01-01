@@ -98,6 +98,13 @@
   the rest of the output after them. Proof of these three:
   `test/export-document.spec.ts`, `test/project-export.spec.ts`; of the
   recipe `tests/test-compile-pandoc.sh` of `pandoc-config`.
+- **Each export has its own folder for the files that it writes on the way.**
+  `makeExport` makes the folder in the temporary folder of the application,
+  for the defaults file (`writeDefaults`) and the file that a command of the
+  author reads (`runScriptExport`), and removes it when the export ends,
+  also after a failure. Two exports can run at the same time, and with one
+  fixed name each read the settings of the other. Proof:
+  `test/export-document.spec.ts`.
 - **One list of export items.** An export item is one thing that an author
   exports with (`exporter/export-items.ts`). It has one engine: a Pandoc
   defaults file, the PDF recipe, a bundle writer (Textbundle, Textpack), or a

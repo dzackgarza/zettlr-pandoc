@@ -283,7 +283,7 @@ describe("Export of one document", function () {
     });
   });
 
-  it("leaves no file of unsaved text in the temporary directory", async function () {
+  it("leaves no file in the temporary directory after an export of unsaved text", async function () {
     // A name that no other export of this spec has.
     const notes = path.join(root, "Notes.md");
     await writeFile(notes, DOCUMENT);
@@ -302,7 +302,31 @@ describe("Export of one document", function () {
     }
 
     assert.deepEqual(errorWindows, []);
-    assert.deepEqual(await readdir(temporaryDirectoryOfExport), []);
+    // The services of this spec start a thread, whose TypeScript loader (tsx)
+    // makes a directory of its own there. The app has no such loader.
+    const left = await readdir(temporaryDirectoryOfExport);
+    assert.deepEqual(
+      left.filter((name) => !/^tsx-\d+$/u.test(name)),
+      [],
+    );
+  });
+
+  it("leaves no file in the temporary directory after an export with Pandoc and a command", async function () {
+    const temporaryDirectoryOfRun = tmpdir();
+    const own = await mkdtemp(path.join(temporaryDirectoryOfRun, "zettlr-export-own-tmp-"));
+    process.env.TMPDIR = own;
+    try {
+      await exportDocument(services, { file: document, item: WORD, exportTo: "cwd" });
+      await exportDocument(services, { file: document, item: WORKING_DIRECTORY, exportTo: "cwd" });
+    } finally {
+      process.env.TMPDIR = temporaryDirectoryOfRun;
+    }
+
+    assert.deepEqual(errorWindows, []);
+    assert.deepEqual(
+      (await readdir(own)).filter((name) => !/^tsx-\d+$/u.test(name)),
+      [],
+    );
   });
 
   it("gives the PDF recipe the name of a document whose text is on disk", async function () {
@@ -568,6 +592,21 @@ describe("Export of one document", function () {
     // Word math is Office Math: one inline and one display formula.
     assert.equal(xml.match(/<m:oMath>/g)?.length, 2);
     assert.equal(xml.match(/<m:oMathPara>/g)?.length, 1);
+  });
+
+  it("writes each of two exports that run at the same time", async function () {
+    const forms = path.join(root, "Forms.md");
+    await writeFile(forms, BRACKET_MATH);
+
+    await Promise.all([
+      exportDocument(services, { file: forms, item: WORD, exportTo: "cwd" }),
+      exportDocument(services, { file: document, item: LATEX, exportTo: "cwd" }),
+    ]);
+
+    assert.deepEqual(errorWindows, []);
+    assert.equal(existsSync(path.join(root, "Forms.docx")), true);
+    const tex = await readFile(path.join(root, "Lattices.tex"), "utf8");
+    assert.equal(tex.includes("free abelian group"), true, tex);
   });
 
   it("exports a macro of the macro tree to Word as its expansion", async function () {
